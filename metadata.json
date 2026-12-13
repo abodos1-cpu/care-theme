@@ -1,0 +1,8 @@
+{
+  "name": "car-launcher",
+  "description": "Smart Android car-launcher infotainment dashboard with GPS speed-limit & street alerts, Quran radio stations & reciters, customizable bold typography, dynamic weather, TPMS, gauges, maintenance tracking, and navigation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

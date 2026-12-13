@@ -1,0 +1,171 @@
+name: Build Haval H9 APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Prepare Android SDK & Licenses
+        shell: bash
+        run: |
+          set -eo pipefail
+          LOG=/tmp/sdk.log
+          trap 'MSG=$(tail -n 6 "$LOG" 2>/dev/null | tr "\n" " "); echo "::error title=Android SDK Step Failed::$MSG"' ERR
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_ROOT/licenses"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          for hash in 24333f8a63b6825ea9c5514f83c2829b004d1fee 8933bad161af4178b1185d1a37fbf41ea5269c55 d56f5187479451eabf01fb78af6dfcb131a6481e; do
+            grep -qxF "$hash" "$SDK_ROOT/licenses/android-sdk-license" 2>/dev/null || printf "\n%s\n" "$hash" >> "$SDK_ROOT/licenses/android-sdk-license"
+          done
+          grep -qxF "84831b9409646a918e30573bab4c9c91346d8abd" "$SDK_ROOT/licenses/android-sdk-preview-license" 2>/dev/null || printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" >> "$SDK_ROOT/licenses/android-sdk-preview-license"
+
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER=$(find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          fi
+
+          if [ -n "$SDKMANAGER" ]; then
+            { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >"$LOG" 2>&1 || true
+            if [ ! -d "$SDK_ROOT/platforms/android-36" ] || [ ! -d "$SDK_ROOT/build-tools/36.0.0" ]; then
+              { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+                "platform-tools" \
+                "platforms;android-36" \
+                "build-tools;36.0.0" >"$LOG" 2>&1
+              { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >>"$LOG" 2>&1 || true
+            fi
+          fi
+
+          if [ ! -d "$SDK_ROOT/platforms/android-36" ]; then
+            echo "Android 36 platform missing in $SDK_ROOT" >"$LOG"
+            ls -la "$SDK_ROOT/platforms" >>"$LOG" 2>&1 || true
+            false
+          fi
+
+      - name: Prepare debug keystore
+        shell: bash
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          set -eo pipefail
+          LOG=/tmp/keystore.log
+          trap 'MSG=$(tail -n 6 "$LOG" 2>/dev/null | tr "\n" " "); echo "::error title=Keystore Step Failed::$MSG"' ERR
+
+          KEYSTORE_READY=0
+          if [ -f debug.keystore.base64 ]; then
+            if tr -d '\r\n\t ' < debug.keystore.base64 | base64 -d > debug.keystore 2>"$LOG" \
+              && keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+              KEYSTORE_READY=1
+            else
+              rm -f debug.keystore
+            fi
+          fi
+
+          if [ "$KEYSTORE_READY" -eq 0 ] && [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            if printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 -d > debug.keystore 2>"$LOG" \
+              && keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+              KEYSTORE_READY=1
+            else
+              echo "::warning::DEBUG_KEYSTORE_BASE64 secret is invalid or incomplete — using embedded unified F0:75:A6:B4 debug keystore."
+              rm -f debug.keystore
+            fi
+          fi
+
+          if [ "$KEYSTORE_READY" -eq 0 ]; then
+            echo "::notice::Restoring unified F0:75:A6:B4 debug keystore from workflow fallback."
+            printf '%s' '
+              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
+            ' | tr -d '\r\n\t ' | base64 -d > debug.keystore 2>"$LOG"
+            if keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+              KEYSTORE_READY=1
+            else
+              rm -f debug.keystore
+            fi
+          fi
+
+          if [ "$KEYSTORE_READY" -eq 0 ]; then
+            echo "::error::Failed to prepare unified F0:75:A6:B4 debug keystore."
+            exit 1
+          fi
+          keytool -list -v -keystore debug.keystore -storepass android >"$LOG" 2>&1
+          grep -E "Alias|SHA256" "$LOG" || true
+          SHA_PREFIX=$(grep -m1 "SHA256:" "$LOG" | sed -E 's/.*SHA256:[[:space:]]*//' | cut -c1-11 || true)
+          if [ "$SHA_PREFIX" != "F0:75:A6:B4" ]; then
+            echo "::error::Keystore SHA256 prefix ($SHA_PREFIX) does not match expected F0:75:A6:B4 — aborting to protect in-place updates."
+            exit 1
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Build Debug APK
+        shell: bash
+        run: |
+          set -eo pipefail
+          LOG=/tmp/gradle_build.log
+          trap 'MSG=$(grep -iE "FAILURE:|What went wrong:|Caused by:|e: |ERROR:|Exception" "$LOG" 2>/dev/null | head -n 6 | tr "\n" " "); [ -z "$MSG" ] && MSG=$(tail -n 8 "$LOG" 2>/dev/null | tr "\n" " "); echo "::error title=Gradle Build Failed::$MSG"' ERR
+
+          VERSION_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          BASE_CODE=$(grep -m1 'versionCode' app/build.gradle.kts | grep -oE '[0-9]+' | tail -n 1 || echo "15")
+          EFFECTIVE_CODE=$((BASE_CODE + ${GITHUB_RUN_NUMBER:-0}))
+          echo "RELEASE_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION_CODE=$EFFECTIVE_CODE" >> "$GITHUB_ENV"
+
+          GRADLE_CMD="gradle"
+          if ! command -v gradle >/dev/null 2>&1; then
+            chmod +x ./gradlew
+            GRADLE_CMD="./gradlew"
+          fi
+          "$GRADLE_CMD" assembleDebug -PciVersionCode="$EFFECTIVE_CODE" --no-daemon --no-configuration-cache --stacktrace --console=plain 2>&1 | tee "$LOG"
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: Haval-H9-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish Direct APK to GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          LOG=/tmp/release.log
+          trap 'MSG=$(tail -n 6 "$LOG" 2>/dev/null | tr "\n" " "); echo "::error title=GitHub Release Failed::$MSG"' ERR
+
+          VERSION_NAME="${RELEASE_VERSION_NAME:-3.3}"
+          VERSION_CODE="${RELEASE_VERSION_CODE:-15}"
+          TAG="v${VERSION_NAME}-b${VERSION_CODE}"
+          cp app/build/outputs/apk/debug/app-debug.apk car-launcher.apk
+          APK_SHA256=$(keytool -printcert -jarfile car-launcher.apk 2>/dev/null | grep -m1 "SHA256:" | sed -E 's/.*SHA256:[[:space:]]*//' | cut -c1-11 || echo "unknown")
+          echo "APK signing prefix: $APK_SHA256"
+          NOTES="تحديث مباشر لتطبيق شاشة هافال H9 (v${VERSION_NAME} - رقم البناء ${VERSION_CODE} - توقيع ${APK_SHA256}). يُثبّت مباشرة فوق النسخة القديمة بدون حذف."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" car-launcher.apk --clobber >"$LOG" 2>&1
+            gh release edit "$TAG" --notes "$NOTES" --latest >"$LOG" 2>&1 || true
+          else
+            gh release create "$TAG" car-launcher.apk \
+              --title "car-launcher v${VERSION_NAME} (Build ${VERSION_CODE})" \
+              --notes "$NOTES" \
+              --latest >"$LOG" 2>&1
+          fi

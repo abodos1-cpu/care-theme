@@ -1,0 +1,1779 @@
+package com.example.ui
+
+import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.net.Uri
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
+import androidx.core.content.IntentCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
+import com.example.data.apps.DeviceAppsLoader
+import com.example.data.apps.InstalledAppInfo
+import com.example.data.audio.CarAudioEngine
+import com.example.data.audio.MusicPlayerState
+import com.example.data.audio.QuranStationCategory
+import com.example.data.local.AppDatabase
+import com.example.data.local.MaintenanceItemEntity
+import com.example.data.local.MaintenanceRepository
+import com.example.data.local.ServiceHistoryEntity
+import com.example.data.prayer.PrayerTimesCalculator
+import com.example.data.prayer.PrayerTimesUiState
+import com.example.data.preferences.CockpitFontFamilyPreset
+import com.example.data.preferences.CockpitPreferencesRepository
+import com.example.data.preferences.CockpitSettings
+import com.example.data.preferences.CockpitTextColorPreset
+import com.example.data.preferences.HudBackgroundStyle
+import com.example.data.preferences.ScreenDimensionMode
+import com.example.data.preferences.SpeedometerBarColorPreset
+import com.example.data.preferences.SpeedometerSize
+import com.example.data.preferences.SpeedometerStyle
+import com.example.data.preferences.TirePressureUnit
+import com.example.data.preferences.TopIconsAlignment
+import com.example.data.preferences.WeatherEffectPreviewMode
+import com.example.data.preferences.WeatherIconStyle
+import com.example.data.preferences.WeatherScreenEffectStyle
+import com.example.data.telemetry.Obd2Manager
+import com.example.data.telemetry.ObdAdapterType
+import com.example.data.telemetry.ObdDeviceCandidate
+import com.example.data.telemetry.ObdLiveSnapshot
+import com.example.data.telemetry.SystemConnectivityMonitor
+import com.example.data.telemetry.SystemConnectivityState
+import com.example.data.telemetry.TripTrackerService
+import com.example.data.telemetry.VehicleTelemetryManager
+import com.example.data.telemetry.VehicleTelemetryState
+import com.example.data.weather.WeatherPresets
+import com.example.data.weather.WeatherService
+import com.example.data.weather.WeatherUiState
+import com.example.data.update.ApkDownloadResult
+import com.example.data.update.ApkInstallStatusBus
+import com.example.data.update.ApkInstallUiState
+import com.example.data.update.AppUpdateChecker
+import com.example.data.update.AppUpdateInstaller
+import com.example.data.update.UpdateCheckState
+import java.lang.ref.WeakReference
+import java.util.TimeZone
+import kotlin.math.roundToInt
+import com.example.ui.theme.CockpitAccentTheme
+import com.example.ui.theme.CockpitBackgroundScene
+import com.example.ui.theme.ReadyThemePreset
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+fun formatArabicWeekday(date: Date = Date()): String {
+    val cal = Calendar.getInstance().apply { time = date }
+    return when (cal.get(Calendar.DAY_OF_WEEK)) {
+        Calendar.SUNDAY -> "الأحد"
+        Calendar.MONDAY -> "الإثنين"
+        Calendar.TUESDAY -> "الثلاثاء"
+        Calendar.WEDNESDAY -> "الأربعاء"
+        Calendar.THURSDAY -> "الخميس"
+        Calendar.FRIDAY -> "الجمعة"
+        Calendar.SATURDAY -> "السبت"
+        else -> ""
+    }
+}
+
+fun formatNumericDate(date: Date = Date()): String =
+    SimpleDateFormat("yyyy/M/d", Locale.US).format(date)
+
+fun formatArabicWeekdayAndDate(date: Date = Date()): String {
+    val weekdayAr = formatArabicWeekday(date)
+    val dateStr = formatNumericDate(date)
+    return if (weekdayAr.isNotEmpty()) "$weekdayAr • $dateStr" else dateStr
+}
+
+enum class CockpitDestination(val route: String, val labelAr: String) {
+    COCKPIT("cockpit", "الرئيسية"),
+    APPS("apps", "التطبيقات"),
+    NAVIGATION("navigation", "الخرائط"),
+    MEDIA("media", "القرآن"),
+    MAINTENANCE("maintenance", "الصيانة"),
+    VEHICLE("vehicle", "السيارة"),
+    CUSTOMIZE("customize", "الإعدادات"),
+    PHONE("phone", "الاتصال")
+}
+
+@Immutable
+data class MaintenanceCardModel(
+    val entity: MaintenanceItemEntity,
+    val distanceDrivenKm: Double,
+    val remainingKm: Double,
+    val consumedPercent: Int,
+    val remainingPercent: Int
+) {
+    val statusLevel: MaintenanceStatusLevel
+        get() = when {
+            consumedPercent >= 90 -> MaintenanceStatusLevel.CRITICAL
+            consumedPercent >= 75 -> MaintenanceStatusLevel.WARNING
+            else -> MaintenanceStatusLevel.OPTIMAL
+        }
+}
+
+enum class MaintenanceStatusLevel { OPTIMAL, WARNING, CRITICAL }
+
+@Immutable
+data class ClockDateState(
+    val timeText: String = "00:00",
+    val periodAr: String = "ص",
+    val weekdayAr: String = "",
+    val numericDateText: String = "",
+    val dateTextAr: String = "",
+    val minuteBucket: Long = 0L
+)
+
+@Immutable
+data class MaintenanceReminderBanner(
+    val id: String,
+    val titleAr: String,
+    val detailAr: String,
+    val isCritical: Boolean
+)
+
+@Immutable
+data class AppUpdateUiBundle(
+    val checkState: UpdateCheckState = UpdateCheckState.Idle,
+    val installState: ApkInstallUiState = ApkInstallUiState.Idle,
+    val isBannerDismissed: Boolean = false
+)
+
+@Immutable
+data class CockpitUiState(
+    val settings: CockpitSettings = CockpitSettings(),
+    val telemetry: VehicleTelemetryState = VehicleTelemetryState(),
+    val connectivity: SystemConnectivityState = SystemConnectivityState(),
+    val music: MusicPlayerState = MusicPlayerState(),
+    val weather: WeatherUiState = WeatherUiState.Loading,
+    val prayerTimes: PrayerTimesUiState = PrayerTimesUiState(),
+    val clockDate: ClockDateState = ClockDateState(),
+    val maintenanceCards: List<MaintenanceCardModel> = emptyList(),
+    val serviceHistory: List<ServiceHistoryEntity> = emptyList(),
+    val deviceApps: List<InstalledAppInfo> = emptyList(),
+    val isDeviceAppsLoading: Boolean = true,
+    val hasLocationPermission: Boolean = false,
+    val overspeedAlertActive: Boolean = false,
+    val engineTempAlertActive: Boolean = false,
+    val gearboxTempAlertActive: Boolean = false,
+    val tirePressureAlertActive: Boolean = false,
+    val lowTireAlertSummaryAr: String = "",
+    val activeMaintenanceAlert: MaintenanceReminderBanner? = null,
+    val isAlertTonePlaying: Boolean = false,
+    val liveTripElapsedSeconds: Long = 0L,
+    val isBackgroundTripTrackerRunning: Boolean = false,
+    val obdSnapshot: ObdLiveSnapshot = ObdLiveSnapshot(),
+    val obdDevices: List<ObdDeviceCandidate> = emptyList(),
+    val appUpdate: AppUpdateUiBundle = AppUpdateUiBundle()
+)
+
+class CockpitViewModel(application: Application) : AndroidViewModel(application) {
+    private val prefsRepo = CockpitPreferencesRepository(application)
+    private val db = AppDatabase.getInstance(application)
+    private val maintenanceRepo = MaintenanceRepository(db.maintenanceDao())
+    private val weatherService = WeatherService()
+    private val audioEngine = CarAudioEngine(application, viewModelScope)
+    private val connectivityMonitor = SystemConnectivityMonitor(application)
+    private val obd2Manager = Obd2Manager(application, viewModelScope)
+
+    private val telemetryManager = VehicleTelemetryManager(
+        context = application,
+        scope = viewModelScope,
+        onDistanceTraveledKm = { delta ->
+            val shouldWriteHere = telemetryManagerStateIsDemo() || !TripTrackerService.isRunning.value
+            if (shouldWriteHere) {
+                viewModelScope.launch { prefsRepo.addDistanceKm(delta) }
+            }
+        }
+    )
+
+    private fun telemetryManagerStateIsDemo(): Boolean =
+        telemetryManager.state.value.isDemoSimulationActive
+
+    private val weatherFlow = MutableStateFlow<WeatherUiState>(WeatherUiState.Loading)
+    private val clockFlow = MutableStateFlow(buildClockDateState())
+    private val locationPermissionFlow = MutableStateFlow(false)
+    private val deviceAppsFlow = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
+    private val deviceAppsLoadingFlow = MutableStateFlow(true)
+
+    private val overspeedAlertActiveFlow = MutableStateFlow(false)
+    private val engineTempAlertActiveFlow = MutableStateFlow(false)
+    private val gearboxTempAlertActiveFlow = MutableStateFlow(false)
+    private val tirePressureAlertActiveFlow = MutableStateFlow(false)
+    private val lowTireAlertSummaryFlow = MutableStateFlow("")
+    private val activeMaintenanceAlertFlow = MutableStateFlow<MaintenanceReminderBanner?>(null)
+    private val isAlertTonePlayingFlow = MutableStateFlow(false)
+    private val liveTripExtraSecondsFlow = MutableStateFlow(0L)
+    private val appUpdateCheckStateFlow = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
+    private val apkInstallStateFlow = MutableStateFlow<ApkInstallUiState>(ApkInstallUiState.Idle)
+    private val dismissedUpdateBannerTagFlow = MutableStateFlow<String?>(null)
+
+    private val apkStatusAction: String = "${application.packageName}.ACTION_APK_INSTALL_STATUS"
+
+    private val toneLock = Any()
+    private var toneGenerator: ToneGenerator? = null
+    private var alertToneJob: Job? = null
+    private var continuousTireAlarmJob: Job? = null
+    private var overspeedLingerJob: Job? = null
+    private var engineAlertJob: Job? = null
+    private var gearboxAlertJob: Job? = null
+    private var maintenanceBannerJob: Job? = null
+    private var installSessionWatchdogJob: Job? = null
+    private var foregroundActivityRef: WeakReference<Activity>? = null
+
+    private var lastHandledStreetEventId: Long = 0L
+    private var lastOverspeedAlarmMillis: Long = 0L
+    private var wasOverSpeedLimit: Boolean = false
+    private var wasEngineOverheated: Boolean = false
+    private var lastEngineAlarmMillis: Long = 0L
+    private var wasGearboxOverheated: Boolean = false
+    private var lastGearboxAlarmMillis: Long = 0L
+    private var dismissedTireAlertKey: String? = null
+    private val notifiedMaintenanceKeys = mutableSetOf<String>()
+    private val prayerCacheLock = Any()
+    private var lastPrayerCacheKey: String = ""
+    private var lastPrayerCachedState: PrayerTimesUiState = PrayerTimesUiState()
+
+    private fun computePrayerState(
+        minuteBucket: Long,
+        cityId: String,
+        gpsLat: Double?,
+        gpsLon: Double?
+    ): PrayerTimesUiState {
+        val presetCity = WeatherPresets.findById(cityId)
+        val useGpsCoord = (cityId == "gps" && gpsLat != null && gpsLon != null)
+        val effectiveLat = if (useGpsCoord) gpsLat!! else presetCity.lat
+        val effectiveLon = if (useGpsCoord) gpsLon!! else presetCity.lon
+        val locationLabel = if (useGpsCoord) "موقعي الحالي" else presetCity.nameAr
+        val targetTz = if (useGpsCoord) TimeZone.getDefault() else PrayerTimesCalculator.timeZoneForPresetCity(cityId)
+        val safeMillis = if (minuteBucket > 0L) minuteBucket * 60_000L else System.currentTimeMillis()
+        val cacheKey = "$minuteBucket|$cityId|${(effectiveLat * 100.0).roundToInt()}|${(effectiveLon * 100.0).roundToInt()}|${targetTz.id}"
+        synchronized(prayerCacheLock) {
+            if (cacheKey == lastPrayerCacheKey) {
+                return lastPrayerCachedState
+            }
+        }
+        val computed = PrayerTimesCalculator.computePrayerTimesUiState(
+            nowMillis = safeMillis,
+            latDeg = effectiveLat,
+            lonDeg = effectiveLon,
+            timeZone = targetTz,
+            locationNameAr = locationLabel,
+            isFromGps = useGpsCoord
+        )
+        synchronized(prayerCacheLock) {
+            lastPrayerCacheKey = cacheKey
+            lastPrayerCachedState = computed
+        }
+        return computed
+    }
+
+    private data class AlertUiBundle(
+        val overspeedActive: Boolean,
+        val engineTempActive: Boolean,
+        val gearboxTempActive: Boolean,
+        val tirePressureActive: Boolean,
+        val lowTireSummary: String,
+        val maintenanceBanner: MaintenanceReminderBanner?,
+        val isTonePlaying: Boolean,
+        val liveTripExtraSec: Long,
+        val isTrackerRunning: Boolean,
+        val obdSnapshot: ObdLiveSnapshot,
+        val obdDevices: List<ObdDeviceCandidate>
+    )
+
+    private data class SafetyAlertFlags(
+        val overspeedActive: Boolean,
+        val engineTempActive: Boolean,
+        val gearboxTempActive: Boolean,
+        val tirePressureActive: Boolean,
+        val lowTireSummary: String
+    )
+
+    private val safetyAlertFlagsFlow = combine(
+        overspeedAlertActiveFlow,
+        engineTempAlertActiveFlow,
+        gearboxTempAlertActiveFlow,
+        tirePressureAlertActiveFlow,
+        lowTireAlertSummaryFlow
+    ) { over, eng, gbx, tireActive, tireSummary ->
+        SafetyAlertFlags(over, eng, gbx, tireActive, tireSummary)
+    }
+
+    private val obdCombinedFlow = combine(
+        obd2Manager.snapshot,
+        obd2Manager.discoveredDevices,
+        TripTrackerService.isRunning
+    ) { snap, devs, trackerRunning -> Triple(snap, devs, trackerRunning) }
+
+    private val alertsFlow = combine(
+        safetyAlertFlagsFlow,
+        activeMaintenanceAlertFlow,
+        isAlertTonePlayingFlow,
+        liveTripExtraSecondsFlow,
+        obdCombinedFlow
+    ) { safety, maintenance, tonePlaying, tripExtraSec, obdTriple ->
+        AlertUiBundle(
+            overspeedActive = safety.overspeedActive,
+            engineTempActive = safety.engineTempActive,
+            gearboxTempActive = safety.gearboxTempActive,
+            tirePressureActive = safety.tirePressureActive,
+            lowTireSummary = safety.lowTireSummary,
+            maintenanceBanner = maintenance,
+            isTonePlaying = tonePlaying,
+            liveTripExtraSec = tripExtraSec,
+            isTrackerRunning = obdTriple.third,
+            obdSnapshot = obdTriple.first,
+            obdDevices = obdTriple.second
+        )
+    }
+
+    private val appUpdateBundleFlow = combine(
+        appUpdateCheckStateFlow,
+        apkInstallStateFlow,
+        dismissedUpdateBannerTagFlow
+    ) { checkState, installState, dismissedTag ->
+        val availableTag = (checkState as? UpdateCheckState.UpdateAvailable)?.releaseTag
+        AppUpdateUiBundle(
+            checkState = checkState,
+            installState = installState,
+            isBannerDismissed = availableTag != null && availableTag == dismissedTag
+        )
+    }
+
+    val uiState: StateFlow<CockpitUiState> = combine(
+        prefsRepo.settingsFlow,
+        telemetryManager.state,
+        connectivityMonitor.state,
+        audioEngine.state,
+        weatherFlow,
+        clockFlow,
+        maintenanceRepo.maintenanceItems,
+        maintenanceRepo.serviceHistory,
+        locationPermissionFlow,
+        deviceAppsFlow,
+        deviceAppsLoadingFlow,
+        alertsFlow,
+        appUpdateBundleFlow
+    ) { values ->
+        val settings = values[0] as CockpitSettings
+        val telemetry = values[1] as VehicleTelemetryState
+        val connectivity = values[2] as SystemConnectivityState
+        val music = values[3] as MusicPlayerState
+        val weather = values[4] as WeatherUiState
+        val clockDate = values[5] as ClockDateState
+        @Suppress("UNCHECKED_CAST")
+        val items = values[6] as List<MaintenanceItemEntity>
+        @Suppress("UNCHECKED_CAST")
+        val history = values[7] as List<ServiceHistoryEntity>
+        val hasPerm = values[8] as Boolean
+        @Suppress("UNCHECKED_CAST")
+        val apps = values[9] as List<InstalledAppInfo>
+        val appsLoading = values[10] as Boolean
+        val alertBundle = values[11] as AlertUiBundle
+        val appUpdateBundle = values[12] as AppUpdateUiBundle
+
+        val safeOdometerKm = if (settings.odometerKm.isFinite()) settings.odometerKm else 0.0
+        val cards = items.map { item ->
+            val safeInterval = item.intervalKm.coerceAtLeast(1)
+            val driven = (safeOdometerKm - item.lastServiceKm).coerceAtLeast(0.0)
+            val remaining = (safeInterval - driven).coerceAtLeast(0.0)
+            val consumed = ((driven / safeInterval.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+            val remainPct = (100 - consumed).coerceIn(0, 100)
+            MaintenanceCardModel(
+                entity = item,
+                distanceDrivenKm = driven,
+                remainingKm = remaining,
+                consumedPercent = consumed,
+                remainingPercent = remainPct
+            )
+        }
+
+        val prayerTimes = computePrayerState(
+            minuteBucket = clockDate.minuteBucket,
+            cityId = settings.selectedCityId,
+            gpsLat = telemetry.latitude,
+            gpsLon = telemetry.longitude
+        )
+
+        CockpitUiState(
+            settings = settings,
+            telemetry = telemetry,
+            connectivity = connectivity,
+            music = music,
+            weather = weather,
+            prayerTimes = prayerTimes,
+            clockDate = clockDate,
+            maintenanceCards = cards,
+            serviceHistory = history,
+            deviceApps = apps,
+            isDeviceAppsLoading = appsLoading,
+            hasLocationPermission = hasPerm,
+            overspeedAlertActive = alertBundle.overspeedActive,
+            engineTempAlertActive = alertBundle.engineTempActive,
+            gearboxTempAlertActive = alertBundle.gearboxTempActive,
+            tirePressureAlertActive = alertBundle.tirePressureActive,
+            lowTireAlertSummaryAr = alertBundle.lowTireSummary,
+            activeMaintenanceAlert = alertBundle.maintenanceBanner,
+            isAlertTonePlaying = alertBundle.isTonePlaying,
+            liveTripElapsedSeconds = settings.tripElapsedSeconds + alertBundle.liveTripExtraSec,
+            isBackgroundTripTrackerRunning = alertBundle.isTrackerRunning,
+            obdSnapshot = alertBundle.obdSnapshot,
+            obdDevices = alertBundle.obdDevices,
+            appUpdate = appUpdateBundle
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = CockpitUiState()
+        )
+
+    init {
+        startClockTicker()
+        viewModelScope.launch {
+            ApkInstallStatusBus.events.collect { statusIntent ->
+                onPackageInstallerStatusBroadcast(statusIntent)
+            }
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            delay(200L)
+            observeSpeedAndStreetAlerts()
+            observeVehicleSafetyAlerts()
+            observeMaintenanceReminders()
+            observeObd2Connection()
+            observeBackgroundTripTracker()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val initialSettings = prefsRepo.settingsFlow.first()
+            maintenanceRepo.ensureSeeded(initialSettings.odometerKm)
+            delay(750L)
+            connectivityMonitor.startMonitoring()
+            telemetryManager.startCompassUpdates()
+            delay(750L)
+            obd2Manager.startMonitoring(
+                autoConnect = initialSettings.obdAutoConnect,
+                adapterType = initialSettings.obdAdapterType,
+                savedAddress = initialSettings.obdPreferredDeviceAddress,
+                host = initialSettings.obdWifiHost,
+                port = initialSettings.obdWifiPort
+            )
+            refreshWeather()
+            delay(1_100L)
+            refreshDeviceApps()
+            delay(2_800L)
+            checkForAppUpdates(silentIfError = true)
+        }
+    }
+
+    private data class ObdConfigKey(
+        val autoConnect: Boolean,
+        val adapterType: ObdAdapterType,
+        val savedAddress: String,
+        val host: String,
+        val port: Int
+    )
+
+    private fun observeObd2Connection() {
+        viewModelScope.launch(Dispatchers.Default) {
+            obd2Manager.snapshot.collect { snap ->
+                telemetryManager.applyObdSnapshot(snap)
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            prefsRepo.settingsFlow
+                .map { s ->
+                    ObdConfigKey(
+                        autoConnect = s.obdAutoConnect,
+                        adapterType = s.obdAdapterType,
+                        savedAddress = s.obdPreferredDeviceAddress,
+                        host = s.obdWifiHost,
+                        port = s.obdWifiPort
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { cfg ->
+                    obd2Manager.updateConfig(
+                        autoConnect = cfg.autoConnect,
+                        adapterType = cfg.adapterType,
+                        savedAddress = cfg.savedAddress,
+                        host = cfg.host,
+                        port = cfg.port
+                    )
+                }
+        }
+    }
+
+    private fun observeBackgroundTripTracker() {
+        viewModelScope.launch(Dispatchers.Default) {
+            combine(
+                locationPermissionFlow,
+                prefsRepo.settingsFlow.map { it.tripBackgroundTrackingEnabled }.distinctUntilChanged()
+            ) { perm, enabled -> perm to enabled }
+                .distinctUntilChanged()
+                .collect { (hasPerm, enabled) ->
+                    syncBackgroundTripService(hasPerm, enabled)
+                }
+        }
+    }
+
+    private fun syncBackgroundTripService(hasLocationPerm: Boolean, enabled: Boolean) {
+        val ctx = getApplication<Application>()
+        if (hasLocationPerm && enabled) {
+            if (!TripTrackerService.isRunning.value) {
+                TripTrackerService.start(ctx)
+            }
+        } else if (TripTrackerService.isRunning.value) {
+            TripTrackerService.stop(ctx)
+        }
+    }
+
+    private fun observeSpeedAndStreetAlerts() {
+        viewModelScope.launch(Dispatchers.Default) {
+            val speedConfigFlow = prefsRepo.settingsFlow
+                .map { s -> Triple(s.speedAlertSoundEnabled, s.gpsAutoSpeedLimit, s.speedLimitKmh) }
+                .distinctUntilChanged()
+            combine(speedConfigFlow, telemetryManager.state) { cfg, telemetry ->
+                cfg to telemetry
+            }.collect { (cfg, telemetry) ->
+                val (soundEnabled, gpsAutoSpeedLimit, manualSpeedLimit) = cfg
+                val effectiveLimit = if (gpsAutoSpeedLimit && telemetry.gpsRoadSpeedLimitKmh != null) {
+                    telemetry.gpsRoadSpeedLimitKmh
+                } else {
+                    manualSpeedLimit
+                }
+
+                // Street entry is now a silent visual notification ONLY (no audio tone on street entry)
+                if (telemetry.streetEntryEventId > lastHandledStreetEventId) {
+                    lastHandledStreetEventId = telemetry.streetEntryEventId
+                }
+
+                // Trigger 5-second loud alarm & 5-second visual warning ONLY when exceeding speed limit
+                val isOver = telemetry.speedKmh > effectiveLimit && telemetry.speedKmh > 0
+                val now = System.currentTimeMillis()
+                if (isOver) {
+                    overspeedAlertActiveFlow.value = true
+                    overspeedLingerJob?.cancel()
+                    if ((!wasOverSpeedLimit || now - lastOverspeedAlarmMillis >= 15_000L) && soundEnabled) {
+                        lastOverspeedAlarmMillis = now
+                        playLoudFiveSecondAlert()
+                    }
+                } else if (wasOverSpeedLimit && overspeedAlertActiveFlow.value) {
+                    // Keep warning visible for 5 seconds only after dropping below speed limit
+                    overspeedLingerJob?.cancel()
+                    overspeedLingerJob = viewModelScope.launch {
+                        delay(5_000L)
+                        overspeedAlertActiveFlow.value = false
+                    }
+                }
+                wasOverSpeedLimit = isOver
+            }
+        }
+    }
+
+    private fun observeVehicleSafetyAlerts() {
+        viewModelScope.launch(Dispatchers.Default) {
+            val safetyThresholdsFlow = prefsRepo.settingsFlow
+                .map { s -> Triple(s.engineTempWarningC, s.gearboxTempWarningC, s.tirePressureAlertPsi) }
+                .distinctUntilChanged()
+            combine(safetyThresholdsFlow, telemetryManager.state) { thresholds, telemetry ->
+                thresholds to telemetry
+            }.collect { (thresholds, telemetry) ->
+                val (engineTempWarningC, gearboxTempWarningC, tirePressureAlertPsi) = thresholds
+                val now = System.currentTimeMillis()
+
+                // 1. Engine Coolant Temperature Warning (default >= 105°C, 5-second visual + audio alert)
+                val isEngineHot = telemetry.engineTempC >= engineTempWarningC
+                if (isEngineHot) {
+                    if (!wasEngineOverheated || now - lastEngineAlarmMillis >= 25_000L) {
+                        lastEngineAlarmMillis = now
+                        engineTempAlertActiveFlow.value = true
+                        engineAlertJob?.cancel()
+                        engineAlertJob = viewModelScope.launch {
+                            delay(5_000L)
+                            engineTempAlertActiveFlow.value = false
+                        }
+                        playLoudFiveSecondAlert()
+                    }
+                } else {
+                    engineAlertJob?.cancel()
+                    engineTempAlertActiveFlow.value = false
+                }
+                wasEngineOverheated = isEngineHot
+
+                // 2. Gearbox Fluid Temperature Warning (default >= 105°C, 5-second visual + audio alert)
+                val isGearboxHot = telemetry.gearboxTempC >= gearboxTempWarningC
+                if (isGearboxHot) {
+                    if (!wasGearboxOverheated || now - lastGearboxAlarmMillis >= 25_000L) {
+                        lastGearboxAlarmMillis = now
+                        gearboxTempAlertActiveFlow.value = true
+                        gearboxAlertJob?.cancel()
+                        gearboxAlertJob = viewModelScope.launch {
+                            delay(5_000L)
+                            gearboxTempAlertActiveFlow.value = false
+                        }
+                        playLoudFiveSecondAlert()
+                    }
+                } else {
+                    gearboxAlertJob?.cancel()
+                    gearboxTempAlertActiveFlow.value = false
+                }
+                wasGearboxOverheated = isGearboxHot
+
+                // 3. Tire Pressure Warning (<= 25 PSI critical, allowed 30+ PSI; continuous alarm until manual close)
+                val tires = listOf(
+                    telemetry.frontLeftTire,
+                    telemetry.frontRightTire,
+                    telemetry.rearLeftTire,
+                    telemetry.rearRightTire
+                )
+                val lowTires = tires.filter { it.pressurePsi <= tirePressureAlertPsi }
+                if (lowTires.isNotEmpty()) {
+                    val key = lowTires.map { it.id }.sorted().joinToString(",")
+                    lowTireAlertSummaryFlow.value = lowTires.joinToString(" • ") {
+                        "${it.labelAr} (${it.pressurePsi} PSI)"
+                    }
+                    if (key != dismissedTireAlertKey) {
+                        tirePressureAlertActiveFlow.value = true
+                        startContinuousTireAlarm()
+                    }
+                } else {
+                    if (tires.all { it.pressurePsi >= 30 }) {
+                        dismissedTireAlertKey = null
+                    }
+                    stopContinuousTireAlarm()
+                    tirePressureAlertActiveFlow.value = false
+                    lowTireAlertSummaryFlow.value = ""
+                }
+            }
+        }
+    }
+
+    private fun observeMaintenanceReminders() {
+        viewModelScope.launch(Dispatchers.Default) {
+            combine(
+                prefsRepo.settingsFlow.map { it.odometerKm }.distinctUntilChanged(),
+                maintenanceRepo.maintenanceItems
+            ) { odometerKm, items ->
+                odometerKm to items
+            }.collect { (odometerKm, items) ->
+                if (items.isEmpty()) return@collect
+                val safeOdometerKm = if (odometerKm.isFinite()) odometerKm else 0.0
+                val alertCards = items.map { item ->
+                    val safeInterval = item.intervalKm.coerceAtLeast(1)
+                    val driven = (safeOdometerKm - item.lastServiceKm).coerceAtLeast(0.0)
+                    val remaining = (safeInterval - driven).coerceAtLeast(0.0)
+                    val consumed = ((driven / safeInterval.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+                    val remainPct = (100 - consumed).coerceIn(0, 100)
+                    MaintenanceCardModel(item, driven, remaining, consumed, remainPct)
+                }.filter { it.statusLevel != MaintenanceStatusLevel.OPTIMAL }
+
+                // Clean out keys that returned to OPTIMAL after service reset
+                val activeKeys = alertCards.map { "${it.entity.id}_${it.statusLevel.name}" }.toSet()
+                notifiedMaintenanceKeys.retainAll(activeKeys)
+
+                val newlyDue = alertCards
+                    .sortedByDescending { it.consumedPercent }
+                    .firstOrNull { "${it.entity.id}_${it.statusLevel.name}" !in notifiedMaintenanceKeys }
+
+                if (newlyDue != null) {
+                    notifiedMaintenanceKeys.add("${newlyDue.entity.id}_${newlyDue.statusLevel.name}")
+                    val isCrit = newlyDue.statusLevel == MaintenanceStatusLevel.CRITICAL
+                    val detail = if (isCrit) {
+                        "تجاوز الاستهلاك ${newlyDue.consumedPercent}% — المتبقي ${String.format(Locale.US, "%,.0f", newlyDue.remainingKm)} كم"
+                    } else {
+                        "اقترب موعد الصيانة (${newlyDue.consumedPercent}%) — المتبقي ${String.format(Locale.US, "%,.0f", newlyDue.remainingKm)} كم"
+                    }
+                    triggerMaintenanceReminderAlert(
+                        banner = MaintenanceReminderBanner(
+                            id = newlyDue.entity.id,
+                            titleAr = "تذكير صيانة: ${newlyDue.entity.titleAr}",
+                            detailAr = detail,
+                            isCritical = isCrit
+                        ),
+                        playSound = false
+                    )
+                }
+            }
+        }
+    }
+
+    private fun triggerMaintenanceReminderAlert(
+        banner: MaintenanceReminderBanner,
+        playSound: Boolean
+    ) {
+        activeMaintenanceAlertFlow.value = banner
+        maintenanceBannerJob?.cancel()
+        maintenanceBannerJob = viewModelScope.launch {
+            delay(12_000L)
+            activeMaintenanceAlertFlow.value = null
+        }
+        if (playSound) {
+            playLoudFiveSecondAlert()
+        }
+    }
+
+    private fun getOrCreateToneGeneratorLocked(): ToneGenerator {
+        return toneGenerator ?: ToneGenerator(AudioManager.STREAM_ALARM, 100).also {
+            toneGenerator = it
+        }
+    }
+
+    /** Plays a crisp alarm tone on STREAM_ALARM for 5 seconds on overspeed or thermal alerts. */
+    fun playLoudFiveSecondAlert() {
+        if (continuousTireAlarmJob?.isActive == true) return
+        alertToneJob?.cancel()
+        alertToneJob = viewModelScope.launch(Dispatchers.Default) {
+            isAlertTonePlayingFlow.value = true
+            try {
+                val startTime = System.currentTimeMillis()
+                while (isActive && System.currentTimeMillis() - startTime < 5_000L) {
+                    synchronized(toneLock) {
+                        getOrCreateToneGeneratorLocked()
+                            .startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 460)
+                    }
+                    delay(580L)
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+            } finally {
+                synchronized(toneLock) {
+                    runCatching { toneGenerator?.stopTone() }
+                }
+                if (continuousTireAlarmJob?.isActive != true) {
+                    isAlertTonePlayingFlow.value = false
+                }
+            }
+        }
+    }
+
+    /** Plays a persistent alarm loop on STREAM_ALARM for low tire pressure until manually dismissed. */
+    private fun startContinuousTireAlarm() {
+        if (continuousTireAlarmJob?.isActive == true) return
+        alertToneJob?.cancel()
+        continuousTireAlarmJob = viewModelScope.launch(Dispatchers.Default) {
+            isAlertTonePlayingFlow.value = true
+            try {
+                while (isActive && tirePressureAlertActiveFlow.value) {
+                    synchronized(toneLock) {
+                        getOrCreateToneGeneratorLocked()
+                            .startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 520)
+                    }
+                    delay(700L)
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+            } finally {
+                synchronized(toneLock) {
+                    runCatching { toneGenerator?.stopTone() }
+                }
+                isAlertTonePlayingFlow.value = false
+            }
+        }
+    }
+
+    private fun stopContinuousTireAlarm() {
+        continuousTireAlarmJob?.cancel()
+        continuousTireAlarmJob = null
+        if (alertToneJob?.isActive != true) {
+            isAlertTonePlayingFlow.value = false
+            synchronized(toneLock) {
+                runCatching { toneGenerator?.stopTone() }
+            }
+        }
+    }
+
+    fun stopAlertTone() {
+        alertToneJob?.cancel()
+        continuousTireAlarmJob?.cancel()
+        continuousTireAlarmJob = null
+        isAlertTonePlayingFlow.value = false
+        synchronized(toneLock) {
+            runCatching { toneGenerator?.stopTone() }
+        }
+    }
+
+    fun dismissTirePressureAlert() {
+        val telemetry = telemetryManager.state.value
+        val threshold = uiState.value.settings.tirePressureAlertPsi
+        val lowIds = listOf(
+            telemetry.frontLeftTire,
+            telemetry.frontRightTire,
+            telemetry.rearLeftTire,
+            telemetry.rearRightTire
+        ).filter { it.pressurePsi <= threshold }
+            .map { it.id }
+            .sorted()
+            .joinToString(",")
+        if (lowIds.isNotEmpty()) {
+            dismissedTireAlertKey = lowIds
+        }
+        stopContinuousTireAlarm()
+        tirePressureAlertActiveFlow.value = false
+    }
+
+    fun dismissActiveAlerts() {
+        stopAlertTone()
+        overspeedLingerJob?.cancel()
+        overspeedAlertActiveFlow.value = false
+        engineAlertJob?.cancel()
+        engineTempAlertActiveFlow.value = false
+        gearboxAlertJob?.cancel()
+        gearboxTempAlertActiveFlow.value = false
+        if (tirePressureAlertActiveFlow.value) {
+            dismissTirePressureAlert()
+        }
+        maintenanceBannerJob?.cancel()
+        activeMaintenanceAlertFlow.value = null
+        telemetryManager.dismissStreetEntryAlert()
+    }
+
+    fun refreshDeviceApps() {
+        viewModelScope.launch {
+            deviceAppsLoadingFlow.value = true
+            deviceAppsFlow.value = DeviceAppsLoader.loadInstalledApps(getApplication())
+            deviceAppsLoadingFlow.value = false
+        }
+    }
+
+    private fun startClockTicker() {
+        viewModelScope.launch(Dispatchers.Default) {
+            while (isActive) {
+                delay(1000L)
+                val next = buildClockDateState()
+                if (next != clockFlow.value) {
+                    clockFlow.value = next
+                }
+                val tel = telemetryManager.state.value
+                val isDriving = tel.speedKmh > 0 || tel.isDemoSimulationActive || tel.rpm > 1050
+                if (TripTrackerService.isRunning.value || !isDriving) {
+                    // Flush any accumulated seconds once when stopping or handing off to TripTrackerService,
+                    // then stay completely idle so stationary HUD doesn't recompose every second.
+                    val pending = liveTripExtraSecondsFlow.value
+                    if (pending > 0L) {
+                        liveTripExtraSecondsFlow.value = 0L
+                        if (!TripTrackerService.isRunning.value) {
+                            prefsRepo.addTripElapsedSeconds(pending)
+                        }
+                    }
+                } else {
+                    val nextExtra = liveTripExtraSecondsFlow.value + 1L
+                    if (nextExtra >= 30L) {
+                        liveTripExtraSecondsFlow.value = 0L
+                        prefsRepo.addTripElapsedSeconds(nextExtra)
+                    } else {
+                        liveTripExtraSecondsFlow.value = nextExtra
+                    }
+                }
+            }
+        }
+    }
+
+    private fun buildClockDateState(): ClockDateState {
+        val now = Date()
+        val timeFmt = SimpleDateFormat("hh:mm", Locale.US)
+        val amPmFmt = SimpleDateFormat("a", Locale.US)
+        val isAm = amPmFmt.format(now).equals("AM", ignoreCase = true)
+        val weekday = formatArabicWeekday(now)
+        val dateNum = formatNumericDate(now)
+        return ClockDateState(
+            timeText = timeFmt.format(now),
+            periodAr = if (isAm) "ص" else "م",
+            weekdayAr = weekday,
+            numericDateText = dateNum,
+            dateTextAr = if (weekday.isNotEmpty()) "$weekday • $dateNum" else dateNum,
+            minuteBucket = now.time / 60_000L
+        )
+    }
+
+    fun onLocationPermissionResult(granted: Boolean) {
+        locationPermissionFlow.value = granted
+        if (granted) {
+            viewModelScope.launch(Dispatchers.Default) {
+                telemetryManager.startGpsUpdates()
+            }
+            refreshWeather()
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            delay(150L)
+            syncBackgroundTripService(granted, uiState.value.settings.tripBackgroundTrackingEnabled)
+        }
+    }
+
+    fun refreshWeather() {
+        viewModelScope.launch {
+            val settings = prefsRepo.settingsFlow.first()
+            val tel = telemetryManager.state.value
+            val presetCity = WeatherPresets.findById(settings.selectedCityId)
+            val useGps = settings.selectedCityId == "gps" && tel.latitude != null && tel.longitude != null
+
+            val lat = if (useGps) tel.latitude!! else presetCity.lat
+            val lon = if (useGps) tel.longitude!! else presetCity.lon
+            val label = if (useGps) "موقعي الحالي" else presetCity.nameAr
+
+            weatherFlow.value = WeatherUiState.Loading
+            weatherFlow.value = weatherService.fetchCurrentWeather(lat, lon, label, useGps)
+        }
+    }
+
+    fun selectWeatherCity(cityId: String) {
+        viewModelScope.launch {
+            prefsRepo.setSelectedCityId(cityId)
+            refreshWeather()
+        }
+    }
+
+    // Telemetry & Drive Controls
+    fun toggleDemoSimulation() = telemetryManager.toggleDemoSimulation()
+    fun toggleLowTirePressureDemo() = telemetryManager.toggleLowTirePressureDemo()
+
+    // Mileage & Maintenance
+    fun updateOdometer(newKm: Double) {
+        viewModelScope.launch { prefsRepo.setOdometerKm(newKm) }
+    }
+
+    fun addDemoMileage(km: Double) {
+        viewModelScope.launch { prefsRepo.addDistanceKm(km) }
+    }
+
+    fun resetTripMeter() {
+        liveTripExtraSecondsFlow.value = 0L
+        viewModelScope.launch { prefsRepo.resetTrip() }
+    }
+
+    fun resetTripBMeter() {
+        viewModelScope.launch { prefsRepo.resetTripB() }
+    }
+
+    fun resetAllTripMeters() {
+        liveTripExtraSecondsFlow.value = 0L
+        viewModelScope.launch { prefsRepo.resetAllTripMeters() }
+    }
+
+    fun resetAllMetersIncludingOdometer() {
+        liveTripExtraSecondsFlow.value = 0L
+        viewModelScope.launch { prefsRepo.resetAllMetersIncludingOdometer() }
+    }
+
+    fun setTripCustomScale(scale: Float) {
+        viewModelScope.launch { prefsRepo.setTripCustomScale(scale) }
+    }
+
+    fun setTripBackgroundTrackingEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setTripBackgroundTrackingEnabled(enabled)
+            syncBackgroundTripService(locationPermissionFlow.value, enabled)
+        }
+    }
+
+    fun setMiniMapSizeFractions(widthFraction: Float, heightFraction: Float) {
+        viewModelScope.launch { prefsRepo.setMiniMapSizeFractions(widthFraction, heightFraction) }
+    }
+
+    fun setMiniMapAutoLaunchGoogleMaps(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setMiniMapAutoLaunchGoogleMaps(enabled) }
+    }
+
+    fun setDockTabVisible(route: String, visible: Boolean) {
+        viewModelScope.launch { prefsRepo.setDockTabVisible(route, visible) }
+    }
+
+    fun moveDockTab(route: String, delta: Int) {
+        viewModelScope.launch { prefsRepo.moveDockTab(route, delta) }
+    }
+
+    fun moveDockTabToIndex(key: String, targetIndex: Int) {
+        viewModelScope.launch { prefsRepo.moveDockTabToIndex(key, targetIndex) }
+    }
+
+    fun swapDockTabs(routeA: String, routeB: String) {
+        viewModelScope.launch { prefsRepo.swapDockTabs(routeA, routeB) }
+    }
+
+    fun addDockAppShortcut(packageName: String, targetIndex: Int? = null) {
+        viewModelScope.launch { prefsRepo.addDockAppShortcut(packageName, targetIndex) }
+    }
+
+    fun replaceDockItemWithApp(oldKey: String, packageName: String) {
+        viewModelScope.launch { prefsRepo.replaceDockItemWithApp(oldKey, packageName) }
+    }
+
+    fun moveHomeMiddleWidget(widgetKey: String, delta: Int) {
+        viewModelScope.launch { prefsRepo.moveHomeMiddleWidget(widgetKey, delta) }
+    }
+
+    fun swapHomeMiddleWidgets(keyA: String, keyB: String) {
+        viewModelScope.launch { prefsRepo.swapHomeMiddleWidgets(keyA, keyB) }
+    }
+
+    fun setHomeMiddleWidgetScale(widgetKey: String, scale: Float) {
+        viewModelScope.launch { prefsRepo.setHomeMiddleWidgetScale(widgetKey, scale) }
+    }
+
+    fun setMiddleWidgetPosition(widgetKey: String, xFrac: Float, yFrac: Float) {
+        viewModelScope.launch { prefsRepo.setMiddleWidgetPosition(widgetKey, xFrac, yFrac) }
+    }
+
+    fun bringMiddleWidgetToFront(widgetKey: String) {
+        viewModelScope.launch { prefsRepo.bringMiddleWidgetToFront(widgetKey) }
+    }
+
+    fun moveHomeBottomTile(tileKey: String, delta: Int) {
+        viewModelScope.launch { prefsRepo.moveHomeBottomTile(tileKey, delta) }
+    }
+
+    fun swapHomeBottomTiles(keyA: String, keyB: String) {
+        viewModelScope.launch { prefsRepo.swapHomeBottomTiles(keyA, keyB) }
+    }
+
+    fun moveTopIcon(iconKey: String, delta: Int) {
+        viewModelScope.launch { prefsRepo.moveTopIcon(iconKey, delta) }
+    }
+
+    fun swapTopIcons(keyA: String, keyB: String) {
+        viewModelScope.launch { prefsRepo.swapTopIcons(keyA, keyB) }
+    }
+
+    fun setHomeWidgetVisible(widgetKey: String, visible: Boolean) {
+        viewModelScope.launch { prefsRepo.setHomeWidgetVisible(widgetKey, visible) }
+    }
+
+    fun setTopIconVisible(iconKey: String, visible: Boolean) {
+        viewModelScope.launch { prefsRepo.setTopIconVisible(iconKey, visible) }
+    }
+
+    fun resetLayoutToDefault() {
+        viewModelScope.launch { prefsRepo.resetLayoutToDefault() }
+    }
+
+    fun resetMaintenanceItem(item: MaintenanceItemEntity, notes: String) {
+        viewModelScope.launch {
+            val odo = prefsRepo.settingsFlow.first().odometerKm
+            maintenanceRepo.resetMaintenanceItem(item, odo, notes)
+            activeMaintenanceAlertFlow.value?.let {
+                if (it.id == item.id) activeMaintenanceAlertFlow.value = null
+            }
+        }
+    }
+
+    fun updateMaintenanceInterval(item: MaintenanceItemEntity, newIntervalKm: Int) {
+        viewModelScope.launch {
+            maintenanceRepo.updateInterval(item, newIntervalKm)
+        }
+    }
+
+    fun addCustomMaintenanceReminder(titleAr: String, subtitleAr: String, intervalKm: Int) {
+        viewModelScope.launch {
+            val odo = prefsRepo.settingsFlow.first().odometerKm
+            maintenanceRepo.addCustomReminder(titleAr, subtitleAr, intervalKm, odo)
+            triggerMaintenanceReminderAlert(
+                banner = MaintenanceReminderBanner(
+                    id = "created_${System.currentTimeMillis()}",
+                    titleAr = "تم تفعيل تذكير: $titleAr",
+                    detailAr = "سيتم تنبيهك كل ${String.format(Locale.US, "%,d", intervalKm.coerceAtLeast(500))} كم",
+                    isCritical = false
+                ),
+                playSound = false
+            )
+        }
+    }
+
+    fun updateCustomMaintenanceReminder(
+        item: MaintenanceItemEntity,
+        newTitleAr: String,
+        newSubtitleAr: String,
+        newIntervalKm: Int
+    ) {
+        viewModelScope.launch {
+            maintenanceRepo.updateCustomReminder(item, newTitleAr, newSubtitleAr, newIntervalKm)
+        }
+    }
+
+    fun deleteCustomMaintenanceReminder(id: String) {
+        viewModelScope.launch {
+            maintenanceRepo.deleteCustomReminder(id)
+        }
+    }
+
+    // Customization
+    fun selectBackgroundScene(scene: CockpitBackgroundScene) {
+        viewModelScope.launch { prefsRepo.setBackgroundScene(scene) }
+    }
+
+    fun applyReadyThemePreset(preset: ReadyThemePreset) {
+        viewModelScope.launch { prefsRepo.applyReadyThemePreset(preset) }
+    }
+
+    fun selectAccentTheme(theme: CockpitAccentTheme) {
+        viewModelScope.launch { prefsRepo.setAccentTheme(theme) }
+    }
+
+    fun setTabColor(route: String, color: Color) {
+        viewModelScope.launch { prefsRepo.setTabColor(route, color) }
+    }
+
+    fun setAllTabsColor(color: Color) {
+        viewModelScope.launch { prefsRepo.setAllTabsColor(color) }
+    }
+
+    fun setCarOrientation(yawDeg: Float, pitchDeg: Float) {
+        viewModelScope.launch { prefsRepo.setCarOrientation(yawDeg, pitchDeg) }
+    }
+
+    fun setCustomAccentColor(color: Color?) {
+        viewModelScope.launch { prefsRepo.setCustomAccentColor(color) }
+    }
+
+    fun setTopIconsColor(color: Color?) {
+        viewModelScope.launch { prefsRepo.setTopIconsColor(color) }
+    }
+
+    fun setMiddleIconsColor(color: Color?) {
+        viewModelScope.launch { prefsRepo.setMiddleIconsColor(color) }
+    }
+
+    fun setBottomBarUnifiedColor(color: Color?) {
+        viewModelScope.launch { prefsRepo.setBottomBarUnifiedColor(color) }
+    }
+
+    fun setUnifiedAllColors(color: Color) {
+        viewModelScope.launch { prefsRepo.setUnifiedAllColors(color) }
+    }
+
+    fun resetCustomColorsToThemeDefault() {
+        viewModelScope.launch { prefsRepo.resetCustomColorsToThemeDefault() }
+    }
+
+    fun selectSpeedometerStyle(style: SpeedometerStyle) {
+        viewModelScope.launch { prefsRepo.setSpeedometerStyle(style) }
+    }
+
+    fun setSpeedometerBarColorPreset(preset: SpeedometerBarColorPreset) {
+        viewModelScope.launch { prefsRepo.setSpeedometerBarColorPreset(preset) }
+    }
+
+    fun cycleSpeedometerStyle() {
+        viewModelScope.launch {
+            val current = prefsRepo.settingsFlow.first().speedometerStyle
+            val styles = SpeedometerStyle.entries
+            val next = styles[(styles.indexOf(current) + 1) % styles.size]
+            prefsRepo.setSpeedometerStyle(next)
+        }
+    }
+
+    fun selectSpeedometerSize(size: SpeedometerSize) {
+        viewModelScope.launch { prefsRepo.setSpeedometerSize(size) }
+    }
+
+    fun setSpeedometerCustomScale(scale: Float) {
+        viewModelScope.launch { prefsRepo.setSpeedometerCustomScale(scale) }
+    }
+
+    fun setVehicleName(name: String) {
+        viewModelScope.launch { prefsRepo.setVehicleName(name) }
+    }
+
+    fun setSelectedVehicleProfile(
+        brandId: String,
+        modelId: String,
+        variantAr: String,
+        colorId: String,
+        displayName: String
+    ) {
+        viewModelScope.launch {
+            prefsRepo.setSelectedVehicleProfile(
+                brandId = brandId,
+                modelId = modelId,
+                variantAr = variantAr,
+                colorId = colorId,
+                displayName = displayName
+            )
+        }
+    }
+
+    fun setHudBackgroundStyle(style: HudBackgroundStyle) {
+        viewModelScope.launch { prefsRepo.setHudBackgroundStyle(style) }
+    }
+
+    fun setHudBackgroundAlpha(alpha: Float) {
+        viewModelScope.launch { prefsRepo.setHudBackgroundAlpha(alpha) }
+    }
+
+    fun setTabBackgroundAlpha(alpha: Float) {
+        viewModelScope.launch { prefsRepo.setTabBackgroundAlpha(alpha) }
+    }
+
+    fun setAllTransparency(alpha: Float) {
+        viewModelScope.launch { prefsRepo.setAllTransparency(alpha) }
+    }
+
+    fun setWeatherIconStyle(style: WeatherIconStyle) {
+        viewModelScope.launch { prefsRepo.setWeatherIconStyle(style) }
+    }
+
+    fun setWeatherScreenEffectStyle(style: WeatherScreenEffectStyle) {
+        viewModelScope.launch { prefsRepo.setWeatherScreenEffectStyle(style) }
+    }
+
+    fun setWeatherEffectPreviewMode(mode: WeatherEffectPreviewMode) {
+        viewModelScope.launch { prefsRepo.setWeatherEffectPreviewMode(mode) }
+    }
+
+    fun setCompassCustomScale(scale: Float) {
+        viewModelScope.launch { prefsRepo.setCompassCustomScale(scale) }
+    }
+
+    fun setEyeComfortLevel(level: Float) {
+        viewModelScope.launch { prefsRepo.setEyeComfortLevel(level) }
+    }
+
+    fun setTirePressureUnit(unit: TirePressureUnit) {
+        viewModelScope.launch { prefsRepo.setTirePressureUnit(unit) }
+    }
+
+    fun setSpeedLimitKmh(limit: Int) {
+        viewModelScope.launch { prefsRepo.setSpeedLimitKmh(limit) }
+    }
+
+    fun setGpsAutoSpeedLimit(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setGpsAutoSpeedLimit(enabled) }
+    }
+
+    fun setSpeedAlertSoundEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setSpeedAlertSoundEnabled(enabled)
+            if (!enabled && !tirePressureAlertActiveFlow.value) stopAlertTone()
+        }
+    }
+
+    fun setEngineTempWarningC(tempC: Int) {
+        viewModelScope.launch { prefsRepo.setEngineTempWarningC(tempC) }
+    }
+
+    fun setGearboxTempWarningC(tempC: Int) {
+        viewModelScope.launch { prefsRepo.setGearboxTempWarningC(tempC) }
+    }
+
+    fun setTirePressureAlertPsi(psi: Int) {
+        viewModelScope.launch { prefsRepo.setTirePressureAlertPsi(psi) }
+    }
+
+    fun cycleStreetSpeedLimit() {
+        viewModelScope.launch {
+            val presets = listOf(40, 60, 80, 100, 120)
+            val current = prefsRepo.settingsFlow.first().speedLimitKmh
+            val nextIdx = (presets.indexOfFirst { it >= current } + 1) % presets.size
+            prefsRepo.setSpeedLimitKmh(presets[nextIdx])
+        }
+    }
+
+    fun setScreenDimensionMode(mode: ScreenDimensionMode) {
+        viewModelScope.launch { prefsRepo.setScreenDimensionMode(mode) }
+    }
+
+    fun setAutoUiScale(auto: Boolean) {
+        viewModelScope.launch { prefsRepo.setAutoUiScale(auto) }
+    }
+
+    fun setManualUiScale(scale: Float) {
+        viewModelScope.launch { prefsRepo.setManualUiScale(scale) }
+    }
+
+    fun setCarSplitRatio(ratio: Float) {
+        viewModelScope.launch { prefsRepo.setCarSplitRatio(ratio) }
+    }
+
+    fun setScreenMarginDp(marginDp: Int) {
+        viewModelScope.launch { prefsRepo.setScreenMarginDp(marginDp) }
+    }
+
+    fun setLeftDockSafePaddingDp(paddingDp: Int) {
+        viewModelScope.launch { prefsRepo.setLeftDockSafePaddingDp(paddingDp) }
+    }
+
+    fun setTopBarAutoMode(auto: Boolean) {
+        viewModelScope.launch { prefsRepo.setTopBarAutoMode(auto) }
+    }
+
+    fun setTopBarIconsAlignment(alignment: TopIconsAlignment) {
+        viewModelScope.launch { prefsRepo.setTopBarIconsAlignment(alignment) }
+    }
+
+    fun setTopBarIconsScale(scale: Float) {
+        viewModelScope.launch { prefsRepo.setTopBarIconsScale(scale) }
+    }
+
+    fun setMiddleBarIconsScale(scale: Float) {
+        viewModelScope.launch { prefsRepo.setMiddleBarIconsScale(scale) }
+    }
+
+    fun setBottomBarIconsScale(scale: Float) {
+        viewModelScope.launch { prefsRepo.setBottomBarIconsScale(scale) }
+    }
+
+    fun setAllBarsIconsScale(scale: Float) {
+        viewModelScope.launch { prefsRepo.setAllBarsIconsScale(scale) }
+    }
+
+    fun resetBarsIconsScaleToDefault() {
+        viewModelScope.launch { prefsRepo.resetBarsIconsScaleToDefault() }
+    }
+
+    fun setFontFamilyPreset(preset: CockpitFontFamilyPreset) {
+        viewModelScope.launch { prefsRepo.setFontFamilyPreset(preset) }
+    }
+
+    fun setFontScaleMultiplier(scale: Float) {
+        viewModelScope.launch { prefsRepo.setFontScaleMultiplier(scale) }
+    }
+
+    fun setBoldTextEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setBoldTextEnabled(enabled) }
+    }
+
+    fun setFontColorPreset(preset: CockpitTextColorPreset) {
+        viewModelScope.launch { prefsRepo.setFontColorPreset(preset) }
+    }
+
+    fun resetScreenDimensionsToAuto() {
+        viewModelScope.launch { prefsRepo.resetScreenDimensionsToAuto() }
+    }
+
+    // OBD-II Multi-Adapter Controls
+    fun onBluetoothPermissionResult(granted: Boolean) {
+        if (granted) {
+            obd2Manager.refreshBondedDevices()
+            if (uiState.value.settings.obdAutoConnect) {
+                obd2Manager.tryAutoConnectIfIdle(silentIfNone = true)
+            }
+        }
+    }
+
+    fun setObdAutoConnect(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setObdAutoConnect(enabled) }
+    }
+
+    fun setObdAdapterType(type: ObdAdapterType) {
+        viewModelScope.launch { prefsRepo.setObdAdapterType(type) }
+    }
+
+    fun scanObdDevices() {
+        obd2Manager.refreshBondedDevices()
+        obd2Manager.startBleDiscovery()
+    }
+
+    fun connectObdDevice(device: ObdDeviceCandidate) {
+        viewModelScope.launch {
+            prefsRepo.setObdPreferredDevice(device.name, device.address)
+            val chosenType = uiState.value.settings.obdAdapterType.let {
+                if (it == ObdAdapterType.AUTO_SMART) device.adapterType else it
+            }
+            obd2Manager.connectByAddress(device.address, chosenType)
+        }
+    }
+
+    fun connectObdWifi(host: String, port: Int) {
+        viewModelScope.launch {
+            prefsRepo.setObdAdapterType(ObdAdapterType.WIFI_TCP)
+            prefsRepo.setObdWifiEndpoint(host, port)
+            obd2Manager.connectWifi(host, port)
+        }
+    }
+
+    fun autoConnectObdNow() {
+        obd2Manager.refreshBondedDevices()
+        obd2Manager.tryAutoConnectIfIdle(silentIfNone = false)
+    }
+
+    fun disconnectObd() {
+        obd2Manager.disconnect(userInitiated = true)
+    }
+
+    // Quran Radio & Audio Player
+    fun selectQuranCategory(category: QuranStationCategory) = audioEngine.selectCategory(category)
+    fun togglePlayPause() = audioEngine.togglePlayPause()
+    fun nextTrack() = audioEngine.nextTrack()
+    fun previousTrack() = audioEngine.previousTrack()
+    fun selectTrack(index: Int) = audioEngine.selectTrack(index)
+    fun seekMusic(fraction: Float) = audioEngine.seekToFraction(fraction)
+    fun setMusicVolume(volume: Float) = audioEngine.setVolume(volume)
+    fun toggleMusicShuffle() = audioEngine.toggleShuffle()
+    fun toggleMusicRepeat() = audioEngine.toggleRepeat()
+    fun addLocalAudioFile(uri: Uri) = audioEngine.addLocalAudioUri(uri)
+    fun setPreferredPhoneAppPackage(packageName: String) {
+        viewModelScope.launch { prefsRepo.setPreferredPhoneAppPackage(packageName) }
+    }
+
+    fun setPreferredNavigationAppPackage(packageName: String) {
+        viewModelScope.launch { prefsRepo.setPreferredNavigationAppPackage(packageName) }
+    }
+
+    // In-App GitHub Auto-Updater (shared between Home Cockpit alert banner & Settings card)
+    fun checkForAppUpdates(silentIfError: Boolean = false) {
+        if (appUpdateCheckStateFlow.value is UpdateCheckState.Checking) return
+        if (!silentIfError) {
+            appUpdateCheckStateFlow.value = UpdateCheckState.Checking
+        }
+        viewModelScope.launch {
+            val result = AppUpdateChecker.checkLatestRelease(
+                currentVersionName = BuildConfig.VERSION_NAME,
+                currentVersionCode = BuildConfig.VERSION_CODE
+            )
+            if (silentIfError && result is UpdateCheckState.Error && appUpdateCheckStateFlow.value is UpdateCheckState.Idle) {
+                return@launch
+            }
+            appUpdateCheckStateFlow.value = result
+        }
+    }
+
+    fun setForegroundActivity(activity: Activity?) {
+        foregroundActivityRef = activity?.let(::WeakReference)
+    }
+
+    private fun resolveLaunchContext(): Context {
+        val act = foregroundActivityRef?.get()
+        return if (act != null && !act.isFinishing && !act.isDestroyed) {
+            act
+        } else {
+            getApplication<Application>()
+        }
+    }
+
+    fun triggerOneTapAppUpdate(
+        preferredUrl: String? = null,
+        checkFirstIfNeeded: Boolean = false
+    ) {
+        if (apkInstallStateFlow.value is ApkInstallUiState.Downloading) return
+        val cachedReady = when (val cur = apkInstallStateFlow.value) {
+            is ApkInstallUiState.NeedsInstallPermission -> cur.readyApk
+            is ApkInstallUiState.Installing -> cur.readyApk
+            else -> null
+        }
+        if (!checkFirstIfNeeded &&
+            cachedReady != null &&
+            cachedReady.apkFile.exists() &&
+            cachedReady.apkFile.length() > 1_000_000L
+        ) {
+            val latestAvailableCode = (appUpdateCheckStateFlow.value as? UpdateCheckState.UpdateAvailable)?.latestVersionCode
+            if (latestAvailableCode == null || cachedReady.versionCode >= latestAvailableCode) {
+                launchReadyApkInstall(cachedReady)
+                return
+            }
+        }
+
+        viewModelScope.launch {
+            var targetUrl = preferredUrl
+            if (checkFirstIfNeeded && targetUrl == null) {
+                appUpdateCheckStateFlow.value = UpdateCheckState.Checking
+                val checked = AppUpdateChecker.checkLatestRelease(
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    currentVersionCode = BuildConfig.VERSION_CODE
+                )
+                appUpdateCheckStateFlow.value = checked
+                when (checked) {
+                    is UpdateCheckState.UpdateAvailable -> {
+                        if (cachedReady != null &&
+                            cachedReady.apkFile.exists() &&
+                            cachedReady.apkFile.length() > 1_000_000L &&
+                            checked.latestVersionCode != null &&
+                            cachedReady.versionCode >= checked.latestVersionCode
+                        ) {
+                            launchReadyApkInstall(cachedReady)
+                            return@launch
+                        }
+                        targetUrl = checked.apkDownloadUrl
+                    }
+                    else -> {
+                        if (apkInstallStateFlow.value is ApkInstallUiState.Failed) {
+                            apkInstallStateFlow.value = ApkInstallUiState.Idle
+                        }
+                        return@launch
+                    }
+                }
+            } else if (targetUrl == null) {
+                targetUrl = (appUpdateCheckStateFlow.value as? UpdateCheckState.UpdateAvailable)?.apkDownloadUrl
+                    ?: (appUpdateCheckStateFlow.value as? UpdateCheckState.UpToDate)?.apkDownloadUrl
+            }
+
+            apkInstallStateFlow.value = ApkInstallUiState.Downloading(0L, -1L)
+            val appCtx = getApplication<Application>()
+            when (
+                val result = AppUpdateChecker.downloadAndVerifyApk(
+                    context = appCtx,
+                    preferredUrl = targetUrl,
+                    onProgress = { downloaded, total ->
+                        if (apkInstallStateFlow.value is ApkInstallUiState.Downloading) {
+                            apkInstallStateFlow.value = ApkInstallUiState.Downloading(downloaded, total)
+                        }
+                    }
+                )
+            ) {
+                is ApkDownloadResult.Failed -> {
+                    apkInstallStateFlow.value = ApkInstallUiState.Failed(result.messageAr, readyApk = null)
+                }
+                is ApkDownloadResult.ReadyToInstall -> {
+                    launchReadyApkInstall(result)
+                }
+            }
+        }
+    }
+
+    fun launchReadyApkInstall(readyApk: ApkDownloadResult.ReadyToInstall) {
+        val appCtx = getApplication<Application>()
+        if (!readyApk.isSignatureCompatible) {
+            installSessionWatchdogJob?.cancel()
+            viewModelScope.launch {
+                val savedName = AppUpdateInstaller.exportApkToDownloads(
+                    context = appCtx,
+                    apkFile = readyApk.apkFile,
+                    displayFileName = "car-launcher-v${readyApk.versionName}-b${readyApk.versionCode}.apk"
+                )
+                val sigDetails = buildString {
+                    append("تعارض في التوقيع الرقمي")
+                    if (!readyApk.installedSigPrefix.isNullOrBlank() && !readyApk.archiveSigPrefix.isNullOrBlank()) {
+                        append(" (المثبّت: ${readyApk.installedSigPrefix} ≠ التحديث: ${readyApk.archiveSigPrefix})")
+                    }
+                    append(". ")
+                    if (savedName != null) {
+                        append("تم حفظ ملف التحديث ($savedName) في مجلد التنزيلات (Downloads) — احذف النسخة الحالية مرة واحدة ثم ثبّته من التنزيلات، وبعدها تتثبت التحديثات القادمة تلقائياً بدون حذف.")
+                    } else {
+                        append("احذف النسخة الحالية مرة واحدة فقط ثم ثبّت النسخة الجديدة، وبعدها تتثبت التحديثات القادمة تلقائياً بدون حذف.")
+                    }
+                }
+                apkInstallStateFlow.value = ApkInstallUiState.Failed(
+                    messageAr = sigDetails,
+                    readyApk = readyApk,
+                    isSignatureConflict = true
+                )
+            }
+            return
+        }
+        if (!AppUpdateInstaller.canRequestPackageInstalls(appCtx)) {
+            apkInstallStateFlow.value = ApkInstallUiState.NeedsInstallPermission(readyApk)
+            return
+        }
+        apkInstallStateFlow.value = ApkInstallUiState.Installing(readyApk)
+        installSessionWatchdogJob?.cancel()
+        viewModelScope.launch {
+            val sessionResult = AppUpdateInstaller.installViaPackageInstallerSession(
+                context = appCtx,
+                apkFile = readyApk.apkFile,
+                statusAction = apkStatusAction
+            )
+            if (sessionResult.isSuccess) {
+                installSessionWatchdogJob?.cancel()
+                installSessionWatchdogJob = viewModelScope.launch {
+                    delay(5_000L)
+                    val cur = apkInstallStateFlow.value
+                    if (cur is ApkInstallUiState.Installing && cur.readyApk.apkFile == readyApk.apkFile) {
+                        val fallback = AppUpdateInstaller.installViaFileProviderIntent(
+                            context = appCtx,
+                            apkFile = readyApk.apkFile,
+                            launchContext = resolveLaunchContext()
+                        )
+                        if (fallback.isFailure) {
+                            apkInstallStateFlow.value = ApkInstallUiState.Failed(
+                                messageAr = "تعذر فتح نافذة تثبيت التطبيق على الشاشة.",
+                                readyApk = readyApk
+                            )
+                        }
+                    }
+                }
+            } else {
+                installSessionWatchdogJob?.cancel()
+                val intentFallback = AppUpdateInstaller.installViaFileProviderIntent(
+                    context = appCtx,
+                    apkFile = readyApk.apkFile,
+                    launchContext = resolveLaunchContext()
+                )
+                if (intentFallback.isFailure) {
+                    apkInstallStateFlow.value = ApkInstallUiState.Failed(
+                        messageAr = "تعذر تشغيل مثبّت التطبيق على الشاشة: ${intentFallback.exceptionOrNull()?.localizedMessage ?: "خطأ غير معروف"}",
+                        readyApk = readyApk
+                    )
+                }
+            }
+        }
+    }
+
+    fun installPendingApkViaSystemChooser(readyApk: ApkDownloadResult.ReadyToInstall) {
+        installSessionWatchdogJob?.cancel()
+        val appCtx = getApplication<Application>()
+        apkInstallStateFlow.value = ApkInstallUiState.Installing(readyApk)
+        val res = AppUpdateInstaller.installViaFileProviderIntent(
+            context = appCtx,
+            apkFile = readyApk.apkFile,
+            launchContext = resolveLaunchContext()
+        )
+        if (res.isFailure) {
+            apkInstallStateFlow.value = ApkInstallUiState.Failed(
+                messageAr = "تعذر فتح المثبّت البديل: ${res.exceptionOrNull()?.localizedMessage ?: "خطأ"}",
+                readyApk = readyApk
+            )
+        }
+    }
+
+    fun resumePendingInstallIfPermitted() {
+        val appCtx = getApplication<Application>()
+        val pending = apkInstallStateFlow.value as? ApkInstallUiState.NeedsInstallPermission ?: return
+        if (AppUpdateInstaller.canRequestPackageInstalls(appCtx)) {
+            launchReadyApkInstall(pending.readyApk)
+        }
+    }
+
+    fun onPackageInstallerStatusBroadcast(intent: Intent) {
+        installSessionWatchdogJob?.cancel()
+        val appCtx = getApplication<Application>()
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        val statusMessage = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+        val currentApk = when (val cur = apkInstallStateFlow.value) {
+            is ApkInstallUiState.Installing -> cur.readyApk
+            is ApkInstallUiState.NeedsInstallPermission -> cur.readyApk
+            is ApkInstallUiState.Failed -> cur.readyApk
+            else -> null
+        }
+
+        when (status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                val confirmIntent = IntentCompat.getParcelableExtra(
+                    intent,
+                    Intent.EXTRA_INTENT,
+                    Intent::class.java
+                )
+                val safeConfirmIntent = confirmIntent?.takeIf {
+                    AppUpdateInstaller.isSafePackageInstallerPromptIntent(appCtx, it)
+                }?.let { verified ->
+                    Intent(verified).apply {
+                        removeFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    }
+                }
+                if (safeConfirmIntent != null) {
+                    val fgActivity = foregroundActivityRef?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
+                    val launched = if (fgActivity != null) {
+                        runCatching { fgActivity.startActivity(Intent(safeConfirmIntent)) }
+                    } else {
+                        Result.failure(IllegalStateException("no_foreground_activity"))
+                    }
+                    val finalLaunched = if (launched.isSuccess) {
+                        launched
+                    } else {
+                        val newTaskIntent = Intent(safeConfirmIntent).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching { appCtx.startActivity(newTaskIntent) }
+                    }
+                    if (finalLaunched.isFailure && currentApk != null) {
+                        val fallback = AppUpdateInstaller.installViaFileProviderIntent(
+                            context = appCtx,
+                            apkFile = currentApk.apkFile,
+                            launchContext = resolveLaunchContext()
+                        )
+                        if (fallback.isFailure) {
+                            apkInstallStateFlow.value = ApkInstallUiState.Failed(
+                                messageAr = "تعذر فتح نافذة تأكيد التثبيت على الشاشة.",
+                                readyApk = currentApk
+                            )
+                        }
+                    }
+                } else if (currentApk != null) {
+                    val fallback = AppUpdateInstaller.installViaFileProviderIntent(
+                        context = appCtx,
+                        apkFile = currentApk.apkFile,
+                        launchContext = resolveLaunchContext()
+                    )
+                    if (fallback.isFailure) {
+                        apkInstallStateFlow.value = ApkInstallUiState.Failed(
+                            messageAr = "تعذر التحقق من نافذة التثبيت التلقائي على الشاشة.",
+                            readyApk = currentApk
+                        )
+                    }
+                }
+            }
+
+            PackageInstaller.STATUS_SUCCESS -> {
+                apkInstallStateFlow.value = ApkInstallUiState.Success
+            }
+
+            else -> {
+                val isConflict = AppUpdateInstaller.isSignatureConflictStatus(status, statusMessage)
+                if (isConflict && currentApk != null) {
+                    viewModelScope.launch {
+                        val savedName = AppUpdateInstaller.exportApkToDownloads(
+                            context = appCtx,
+                            apkFile = currentApk.apkFile,
+                            displayFileName = "car-launcher-v${currentApk.versionName}-b${currentApk.versionCode}.apk"
+                        )
+                        val msg = if (savedName != null) {
+                            "تعارض في التوقيع الرقمي: تم حفظ التحديث ($savedName) في مجلد التنزيلات (Downloads). احذف النسخة الحالية مرة واحدة ثم ثبّت الملف المحفوظ، وبعدها تتثبت التحديثات القادمة مباشرة بدون حذف."
+                        } else {
+                            AppUpdateInstaller.mapPackageInstallerStatusToMessageAr(status, statusMessage)
+                        }
+                        apkInstallStateFlow.value = ApkInstallUiState.Failed(
+                            messageAr = msg,
+                            readyApk = currentApk,
+                            isSignatureConflict = true
+                        )
+                    }
+                } else {
+                    apkInstallStateFlow.value = ApkInstallUiState.Failed(
+                        messageAr = AppUpdateInstaller.mapPackageInstallerStatusToMessageAr(status, statusMessage),
+                        readyApk = currentApk,
+                        isSignatureConflict = isConflict
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissHomeUpdateBanner() {
+        val avail = appUpdateCheckStateFlow.value as? UpdateCheckState.UpdateAvailable
+        if (avail != null) {
+            dismissedUpdateBannerTagFlow.value = avail.releaseTag
+        }
+        val curInstall = apkInstallStateFlow.value
+        if (curInstall is ApkInstallUiState.Failed || curInstall is ApkInstallUiState.Success) {
+            apkInstallStateFlow.value = ApkInstallUiState.Idle
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        alertToneJob?.cancel()
+        continuousTireAlarmJob?.cancel()
+        overspeedLingerJob?.cancel()
+        engineAlertJob?.cancel()
+        gearboxAlertJob?.cancel()
+        maintenanceBannerJob?.cancel()
+        installSessionWatchdogJob?.cancel()
+        obd2Manager.release()
+        audioEngine.release()
+        telemetryManager.release()
+        connectivityMonitor.release()
+        synchronized(toneLock) {
+            runCatching { toneGenerator?.release() }
+            toneGenerator = null
+        }
+    }
+}

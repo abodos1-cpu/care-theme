@@ -1,0 +1,41 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <group>
+        <clip-path
+            android:pathData="M24,4 C16.82,4 11,9.82 11,17 C11,26.75 24,44 24,44 C24,44 37,26.75 37,17 C37,9.82 31.18,4 24,4 Z" />
+
+        <!-- Green base lower pin & tip -->
+        <path
+            android:fillColor="#34A853"
+            android:pathData="M8,4 L40,4 L40,46 L8,46 Z" />
+
+        <!-- Yellow left curve -->
+        <path
+            android:fillColor="#FBBC04"
+            android:pathData="M8,13 L25,17 L15,31 L8,31 Z" />
+
+        <!-- Blue right wing -->
+        <path
+            android:fillColor="#4285F4"
+            android:pathData="M23,16 L37,7 L40,7 L40,26 L23,19 Z" />
+
+        <!-- Red top dome -->
+        <path
+            android:fillColor="#EA4335"
+            android:pathData="M15,2 L40,2 L40,10 L23,18 L15,9 Z" />
+
+        <!-- Crimson top-left wedge -->
+        <path
+            android:fillColor="#C5221F"
+            android:pathData="M8,15 L17,2 L24,17 L10,19 Z" />
+    </group>
+
+    <!-- Crisp white inner circle hole -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,12 A5.2,5.2 0 1,0 24,22.4 A5.2,5.2 0 1,0 24,12 Z" />
+</vector>
