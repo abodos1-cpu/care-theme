@@ -25,16 +25,21 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -49,18 +54,35 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import coil.imageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.example.R
 import com.example.data.preferences.ScreenDimensionMode
 import com.example.data.preferences.resolveHudGlassColor
+import com.example.data.security.CloudActivationCode
+import com.example.data.security.CloudDeviceLicense
+import com.example.data.security.CloudGateMode
+import com.example.data.security.CloudGateUiState
+import com.example.data.security.CloudLicenseRepository
+import com.example.data.security.CloudUiState
+import com.example.data.security.authStateFlow
+import com.example.data.security.signOutGoogle
 import com.example.ui.components.BottomCarbonDock
 import com.example.ui.components.BottomDockRenderState
+import com.example.ui.components.CloudAuthSignInGate
+import com.example.ui.components.CloudLicenseGateOverlay
 import com.example.ui.components.CockpitLayoutEditorDialog
+import com.example.ui.components.DeviceActivationGateOverlay
 import com.example.ui.components.FloatingMiniMapOverlay
 import com.example.ui.components.HomeCockpitStage
 import com.example.ui.components.MediaScreen
@@ -81,7 +103,21 @@ import com.example.ui.screens.VehicleTelemetryScreen
 import com.example.ui.theme.HavalCockpitTheme
 import com.example.ui.theme.LocalCockpitAccent
 import com.example.ui.theme.ObsidianBlack
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlin.math.roundToInt
+
+private sealed interface CloudAuthRuntimeState {
+    data object Initializing : CloudAuthRuntimeState
+    data class Ready(
+        val auth: FirebaseAuth,
+        val firestore: FirebaseFirestore,
+        val user: FirebaseUser?
+    ) : CloudAuthRuntimeState
+}
 
 @Composable
 fun HavalCockpitApp(viewModel: CockpitViewModel) {
@@ -279,6 +315,25 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
         }
     }
 
+    val deviceIdentity by viewModel.currentDeviceIdentityFlow.collectAsStateWithLifecycle()
+    val cloudRuntimeState by produceState<CloudAuthRuntimeState>(
+        initialValue = CloudAuthRuntimeState.Initializing,
+        context
+    ) {
+        withFrameNanos { }
+        val (auth, firestore) = withContext(Dispatchers.IO) {
+            val appCtx = context.applicationContext
+            val databaseId = appCtx.getString(R.string.firestore_database_id)
+            val fbAuth = Firebase.auth
+            val fbDb = FirebaseFirestore.getInstance(databaseId)
+            fbAuth to fbDb
+        }
+        value = CloudAuthRuntimeState.Ready(auth = auth, firestore = firestore, user = auth.currentUser)
+        auth.authStateFlow().collect { user ->
+            value = CloudAuthRuntimeState.Ready(auth = auth, firestore = firestore, user = user)
+        }
+    }
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         HavalCockpitTheme(
             accentTheme = state.settings.accentTheme,
@@ -291,6 +346,90 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
             boldTextEnabled = state.settings.boldTextEnabled,
             fontColorPreset = state.settings.fontColorPreset
         ) {
+            val runtime = cloudRuntimeState
+            val resolvedDeviceIdentity = deviceIdentity
+            if (runtime !is CloudAuthRuntimeState.Ready || resolvedDeviceIdentity == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(ObsidianBlack),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(34.dp),
+                        strokeWidth = 3.dp,
+                        color = LocalCockpitAccent.current.primary
+                    )
+                }
+            } else {
+            val activeUser = runtime.user
+            if (activeUser == null) {
+                CloudAuthSignInGate(
+                    deviceId = resolvedDeviceIdentity.deviceId,
+                    hasValidSignature = resolvedDeviceIdentity.hasValidSignature,
+                    appUpdateState = state.appUpdate.checkState,
+                    apkInstallState = state.appUpdate.installState,
+                    onAuthSuccess = {},
+                    onCheckAndInstallUpdate = {
+                        viewModel.triggerOneTapAppUpdate(
+                            preferredUrl = null,
+                            checkFirstIfNeeded = true
+                        )
+                    }
+                )
+            } else {
+                val uid = activeUser.uid
+                key(uid) {
+                    val credentialManager = remember(context) { CredentialManager.create(context) }
+                    val authScope = rememberCoroutineScope()
+                    val cloudViewModel: CloudLicenseViewModel = viewModel(
+                        key = uid,
+                        factory = viewModelFactory {
+                            initializer {
+                                CloudLicenseViewModel(
+                                    repository = CloudLicenseRepository(runtime.firestore, runtime.auth),
+                                    prefsRepo = viewModel.preferencesRepository,
+                                    deviceIdentity = resolvedDeviceIdentity,
+                                    currentUserId = uid,
+                                    currentUserEmail = activeUser.email.orEmpty(),
+                                    currentUserDisplayName = activeUser.displayName,
+                                    isEmailVerified = activeUser.isEmailVerified
+                                )
+                            }
+                        }
+                    )
+                    val cloudGateState by cloudViewModel.gateState.collectAsStateWithLifecycle()
+                    val adminGeneratedCodes by cloudViewModel.lastGeneratedCodes.collectAsStateWithLifecycle()
+                    val adminCodesState: CloudUiState<List<CloudActivationCode>> by cloudViewModel.adminCodesState.collectAsStateWithLifecycle()
+                    val adminLicensesState: CloudUiState<List<CloudDeviceLicense>> by cloudViewModel.adminLicensesState.collectAsStateWithLifecycle()
+                    val onSignOutCloud = remember(credentialManager, authScope, cloudViewModel) {
+                        {
+                            signOutGoogle(
+                                credentialManager = credentialManager,
+                                scope = authScope,
+                                onBeforeSignOut = { cloudViewModel.clearLocalCacheForSignOut() }
+                            )
+                        }
+                    }
+
+                    if (cloudGateState.mode != CloudGateMode.UNLOCKED) {
+                        CloudLicenseGateOverlay(
+                            gateState = cloudGateState,
+                            deviceId = resolvedDeviceIdentity.deviceId,
+                            appUpdateState = state.appUpdate.checkState,
+                            apkInstallState = state.appUpdate.installState,
+                            onRedeemCode = cloudViewModel::redeemActivationCode,
+                            onClaimOwnerDirect = cloudViewModel::claimOwnerDirectBinding,
+                            onTransferToThisDevice = cloudViewModel::transferLicenseToCurrentDevice,
+                            onSignOut = onSignOutCloud,
+                            onCheckAndInstallUpdate = {
+                                viewModel.triggerOneTapAppUpdate(
+                                    preferredUrl = null,
+                                    checkFirstIfNeeded = true
+                                )
+                            }
+                        )
+                    } else {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -689,6 +828,17 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                                 )
                                             },
                                             onInstallUpdateFallback = viewModel::installPendingApkViaSystemChooser,
+                                            deviceLicenseState = state.deviceLicense,
+                                            onClaimLocalDeviceBinding = viewModel::claimLocalDeviceBinding,
+                                            onResetLocalDeviceBinding = viewModel::resetLocalDeviceBinding,
+                                            cloudGateState = cloudGateState,
+                                            adminGeneratedCodes = adminGeneratedCodes,
+                                            adminCodesState = adminCodesState,
+                                            adminLicensesState = adminLicensesState,
+                                            onGenerateAdminCodes = cloudViewModel::generateAdminCodes,
+                                            onGrantImmediateTransfer = cloudViewModel::grantImmediateTransferToUser,
+                                            onToggleLicenseStatus = cloudViewModel::toggleUserLicenseStatus,
+                                            onSignOutCloud = onSignOutCloud,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }
@@ -907,6 +1057,26 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                             .background(Color(0xFFFF9800).copy(alpha = state.settings.eyeComfortLevel * 0.14f))
                     )
                 }
+
+                if (state.deviceLicense.isLocked) {
+                    DeviceActivationGateOverlay(
+                        licenseState = state.deviceLicense,
+                        appUpdateState = state.appUpdate.checkState,
+                        apkInstallState = state.appUpdate.installState,
+                        feedbackErrorAr = state.licenseFeedbackErrorAr,
+                        onSubmitActivationCode = viewModel::activateDeviceWithCode,
+                        onCheckAndInstallUpdate = {
+                            viewModel.triggerOneTapAppUpdate(
+                                preferredUrl = null,
+                                checkFirstIfNeeded = true
+                            )
+                        }
+                    )
+                }
+            }
+                    }
+                }
+            }
             }
         }
     }

@@ -51,6 +51,9 @@ import com.example.data.telemetry.VehicleTelemetryState
 import com.example.data.weather.WeatherPresets
 import com.example.data.weather.WeatherService
 import com.example.data.weather.WeatherUiState
+import com.example.data.security.DeviceIdentitySnapshot
+import com.example.data.security.DeviceLicenseManager
+import com.example.data.security.DeviceLicenseUiState
 import com.example.data.update.ApkDownloadResult
 import com.example.data.update.ApkInstallStatusBus
 import com.example.data.update.ApkInstallUiState
@@ -70,6 +73,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -78,6 +82,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -185,7 +190,9 @@ data class CockpitUiState(
     val isBackgroundTripTrackerRunning: Boolean = false,
     val obdSnapshot: ObdLiveSnapshot = ObdLiveSnapshot(),
     val obdDevices: List<ObdDeviceCandidate> = emptyList(),
-    val appUpdate: AppUpdateUiBundle = AppUpdateUiBundle()
+    val appUpdate: AppUpdateUiBundle = AppUpdateUiBundle(),
+    val deviceLicense: DeviceLicenseUiState = DeviceLicenseUiState(),
+    val licenseFeedbackErrorAr: String = ""
 )
 
 class CockpitViewModel(application: Application) : AndroidViewModel(application) {
@@ -228,6 +235,13 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     private val appUpdateCheckStateFlow = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
     private val apkInstallStateFlow = MutableStateFlow<ApkInstallUiState>(ApkInstallUiState.Idle)
     private val dismissedUpdateBannerTagFlow = MutableStateFlow<String?>(null)
+    private val deviceIdentityFlow = MutableStateFlow<DeviceIdentitySnapshot?>(null)
+    val currentDeviceIdentityFlow: StateFlow<DeviceIdentitySnapshot?> = deviceIdentityFlow.asStateFlow()
+    val preferencesRepository: CockpitPreferencesRepository get() = prefsRepo
+    private val keystoreTagFlow = MutableStateFlow<Pair<Boolean, ByteArray?>>(false to null)
+    private val licenseTickFlow = MutableStateFlow(System.currentTimeMillis())
+    private val licenseFeedbackErrorFlow = MutableStateFlow("")
+    private var licenseLockoutJob: Job? = null
 
     private val apkStatusAction: String = "${application.packageName}.ACTION_APK_INSTALL_STATUS"
 
@@ -362,6 +376,40 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
+    private val deviceLicenseFlow = combine(
+        deviceIdentityFlow,
+        prefsRepo.settingsFlow,
+        keystoreTagFlow,
+        licenseTickFlow,
+        licenseFeedbackErrorFlow
+    ) { identity, settings, (keystoreLoaded, keystoreTag), nowMillis, feedbackError ->
+        if (identity == null) {
+            return@combine DeviceLicenseUiState() to feedbackError
+        }
+        val secret = DeviceLicenseManager.readConfiguredActivationSecret()
+        val state = if (!keystoreLoaded && DeviceLicenseManager.isConfiguredSecretValue(secret) && settings.activatedDeviceId.isNotBlank()) {
+            DeviceLicenseManager.evaluateAccessState(
+                identity = identity,
+                settings = CockpitSettings(),
+                nowMillis = nowMillis
+            )
+        } else {
+            val expectedProof = DeviceLicenseManager.computeBindingProof(
+                deviceId = identity.deviceId,
+                certDigestHex = identity.certDigestHex,
+                secret = secret,
+                keystoreMacBytes = keystoreTag
+            )
+            DeviceLicenseManager.evaluateAccessState(
+                identity = identity,
+                settings = settings,
+                nowMillis = nowMillis,
+                expectedProofDigestOverride = expectedProof
+            )
+        }
+        state to feedbackError
+    }
+
     val uiState: StateFlow<CockpitUiState> = combine(
         prefsRepo.settingsFlow,
         telemetryManager.state,
@@ -375,7 +423,8 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         deviceAppsFlow,
         deviceAppsLoadingFlow,
         alertsFlow,
-        appUpdateBundleFlow
+        appUpdateBundleFlow,
+        deviceLicenseFlow
     ) { values ->
         val settings = values[0] as CockpitSettings
         val telemetry = values[1] as VehicleTelemetryState
@@ -393,6 +442,8 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         val appsLoading = values[10] as Boolean
         val alertBundle = values[11] as AlertUiBundle
         val appUpdateBundle = values[12] as AppUpdateUiBundle
+        @Suppress("UNCHECKED_CAST")
+        val licensePair = values[13] as Pair<DeviceLicenseUiState, String>
 
         val safeOdometerKm = if (settings.odometerKm.isFinite()) settings.odometerKm else 0.0
         val cards = items.map { item ->
@@ -441,7 +492,9 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             isBackgroundTripTrackerRunning = alertBundle.isTrackerRunning,
             obdSnapshot = alertBundle.obdSnapshot,
             obdDevices = alertBundle.obdDevices,
-            appUpdate = appUpdateBundle
+            appUpdate = appUpdateBundle,
+            deviceLicense = licensePair.first,
+            licenseFeedbackErrorAr = licensePair.second
         )
     }
         .flowOn(Dispatchers.Default)
@@ -453,6 +506,15 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         startClockTicker()
+        viewModelScope.launch(Dispatchers.IO) {
+            val identity = DeviceLicenseManager.captureDeviceIdentity(getApplication())
+            deviceIdentityFlow.value = identity
+            val ksTag = DeviceLicenseManager.computeKeystoreBindingTag(
+                deviceId = identity.deviceId,
+                certDigestHex = identity.certDigestHex
+            )
+            keystoreTagFlow.value = true to ksTag
+        }
         viewModelScope.launch {
             ApkInstallStatusBus.events.collect { statusIntent ->
                 onPackageInstallerStatusBroadcast(statusIntent)
@@ -1758,6 +1820,116 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private suspend fun getOrCaptureDeviceIdentity(): DeviceIdentitySnapshot {
+        return deviceIdentityFlow.value ?: withContext(Dispatchers.IO) {
+            DeviceLicenseManager.captureDeviceIdentity(getApplication()).also {
+                deviceIdentityFlow.value = it
+            }
+        }
+    }
+
+    private suspend fun ensureKeystoreTagLoaded(identity: DeviceIdentitySnapshot): ByteArray? {
+        val current = keystoreTagFlow.value
+        if (current.first) return current.second
+        val tag = DeviceLicenseManager.computeKeystoreBindingTag(
+            deviceId = identity.deviceId,
+            certDigestHex = identity.certDigestHex
+        )
+        keystoreTagFlow.value = true to tag
+        return tag
+    }
+
+    private fun startLicenseLockoutTicker(untilMillis: Long) {
+        licenseLockoutJob?.cancel()
+        licenseLockoutJob = viewModelScope.launch {
+            while (isActive) {
+                val now = System.currentTimeMillis()
+                licenseTickFlow.value = now
+                if (now >= untilMillis) break
+                delay(1_000L)
+            }
+        }
+    }
+
+    fun activateDeviceWithCode(rawCode: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val identity = getOrCaptureDeviceIdentity()
+            val settings = prefsRepo.settingsFlow.first()
+            val now = System.currentTimeMillis()
+            if (settings.activationLockoutUntilMillis > now) {
+                licenseTickFlow.value = now
+                startLicenseLockoutTicker(settings.activationLockoutUntilMillis)
+                return@launch
+            }
+            val secret = DeviceLicenseManager.readConfiguredActivationSecret()
+            if (!DeviceLicenseManager.isConfiguredSecretValue(secret)) {
+                licenseFeedbackErrorFlow.value = "لم يتم تفعيل مفتاح كود التفعيل في إعدادات البناء."
+                return@launch
+            }
+            val valid = DeviceLicenseManager.verifyActivationCode(
+                secret = secret,
+                deviceId = identity.deviceId,
+                candidateCode = rawCode
+            )
+            if (valid) {
+                val tag = ensureKeystoreTagLoaded(identity)
+                val proof = DeviceLicenseManager.computeBindingProof(
+                    deviceId = identity.deviceId,
+                    certDigestHex = identity.certDigestHex,
+                    secret = secret,
+                    keystoreMacBytes = tag
+                )
+                prefsRepo.saveDeviceActivationBinding(
+                    deviceId = identity.deviceId,
+                    proofDigest = proof,
+                    certDigest = identity.certDigestHex
+                )
+                licenseFeedbackErrorFlow.value = ""
+            } else {
+                val nextAttempts = settings.failedActivationAttempts + 1
+                val lockoutDuration = DeviceLicenseManager.computeLockoutDurationMillis(nextAttempts)
+                val lockoutUntil = if (lockoutDuration > 0L) now + lockoutDuration else 0L
+                prefsRepo.recordFailedActivationAttempt(nextAttempts, lockoutUntil)
+                licenseTickFlow.value = now
+                licenseFeedbackErrorFlow.value = if (lockoutDuration > 0L) {
+                    "كود التفعيل غير صحيح — تم تقييد المحاولات مؤقتاً."
+                } else {
+                    "كود التفعيل غير صحيح لهذا الجهاز."
+                }
+                if (lockoutUntil > now) {
+                    startLicenseLockoutTicker(lockoutUntil)
+                }
+            }
+        }
+    }
+
+    fun claimLocalDeviceBinding() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val identity = getOrCaptureDeviceIdentity()
+            val secret = DeviceLicenseManager.readConfiguredActivationSecret()
+            val tag = ensureKeystoreTagLoaded(identity)
+            val proof = DeviceLicenseManager.computeBindingProof(
+                deviceId = identity.deviceId,
+                certDigestHex = identity.certDigestHex,
+                secret = secret,
+                keystoreMacBytes = tag
+            )
+            prefsRepo.saveDeviceActivationBinding(
+                deviceId = identity.deviceId,
+                proofDigest = proof,
+                certDigest = identity.certDigestHex
+            )
+            licenseFeedbackErrorFlow.value = ""
+        }
+    }
+
+    fun resetLocalDeviceBinding() {
+        viewModelScope.launch(Dispatchers.IO) {
+            prefsRepo.clearDeviceActivationBinding()
+            licenseFeedbackErrorFlow.value = ""
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         alertToneJob?.cancel()
@@ -1767,6 +1939,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         gearboxAlertJob?.cancel()
         maintenanceBannerJob?.cancel()
         installSessionWatchdogJob?.cancel()
+        licenseLockoutJob?.cancel()
         obd2Manager.release()
         audioEngine.release()
         telemetryManager.release()

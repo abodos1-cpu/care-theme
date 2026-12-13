@@ -1,0 +1,224 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'abo.d.o.s1@gmail.com' &&
+         request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 3. Entity Schema Validators
+    function isValidAdminUser(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 128 &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidActivationCode(data) {
+      return data.status in ['unused', 'redeemed', 'revoked'] &&
+             data.createdByUid is string && isValidId(data.createdByUid) &&
+             (!('batchTag' in data) || (data.batchTag is string && data.batchTag.size() <= 64)) &&
+             (!('redeemedByUid' in data) || (data.redeemedByUid is string && isValidId(data.redeemedByUid))) &&
+             (!('redeemedDeviceId' in data) || (data.redeemedDeviceId is string && data.redeemedDeviceId.size() >= 8 && data.redeemedDeviceId.size() <= 64)) &&
+             (!('redeemedAt' in data) || (data.redeemedAt is timestamp && data.redeemedAt <= request.time)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDeviceLicense(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 128 &&
+             data.boundDeviceId is string && data.boundDeviceId.size() >= 8 && data.boundDeviceId.size() <= 64 &&
+             data.boundCertPrefix is string && data.boundCertPrefix.size() <= 32 &&
+             data.activationCodeId is string && data.activationCodeId.size() >= 3 && data.activationCodeId.size() <= 64 &&
+             data.status in ['active', 'revoked'] &&
+             data.transferCount is int && data.transferCount >= 0 && data.transferCount <= 1000 &&
+             data.allowImmediateTransfer is bool &&
+             data.boundAt is timestamp && data.boundAt <= request.time &&
+             data.lastHeartbeatAt is timestamp && data.lastHeartbeatAt <= request.time &&
+             data.lastTransferAt is timestamp && data.lastTransferAt <= request.time &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // 4. Collection Rules
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidAdminUser(incoming()) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'email', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'createdAt']);
+      allow update: if isAdmin() && isValidId(userId) && isValidAdminUser(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'email', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'displayName', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) && (
+                       isAdmin() ||
+                       (isOwner(userId) &&
+                        incoming().userId == existing().userId &&
+                        incoming().createdAt == existing().createdAt &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt']))
+                     );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /activation_codes/{codeId} {
+      // Single-code lookup only (no list scraping for customers; invalid/used-by-other returns PERMISSION_DENIED)
+      allow get: if isSignedIn() && isValidId(codeId) && (
+                    isAdmin() ||
+                    (resource != null && (existing().status == 'unused' || existing().redeemedByUid == request.auth.uid))
+                 );
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() && isValidId(codeId) && isValidActivationCode(incoming()) &&
+                       incoming().status == 'unused' &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['status', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['status', 'batchTag', 'createdByUid', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() && isValidId(codeId) && isValidActivationCode(incoming()) && (
+                       // Admin lifecycle update (e.g., revoke unused code or adjust batch label)
+                       (isAdmin() &&
+                        incoming().createdByUid == existing().createdByUid &&
+                        incoming().createdAt == existing().createdAt &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'batchTag', 'updatedAt'])) ||
+                       // Customer atomic redemption paired with /licenses/{uid} creation in same WriteBatch
+                       (existing().status == 'unused' &&
+                        incoming().status == 'redeemed' &&
+                        incoming().createdByUid == existing().createdByUid &&
+                        incoming().createdAt == existing().createdAt &&
+                        incoming().redeemedByUid == request.auth.uid &&
+                        incoming().redeemedDeviceId is string &&
+                        incoming().redeemedDeviceId.size() >= 8 &&
+                        incoming().redeemedDeviceId.size() <= 64 &&
+                        incoming().redeemedAt is timestamp && incoming().redeemedAt <= request.time &&
+                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                          'status', 'redeemedByUid', 'redeemedDeviceId', 'redeemedAt', 'updatedAt'
+                        ]) &&
+                        getAfter(/databases/$(database)/documents/licenses/$(request.auth.uid)).data.activationCodeId == codeId &&
+                        getAfter(/databases/$(database)/documents/licenses/$(request.auth.uid)).data.boundDeviceId == incoming().redeemedDeviceId)
+                     );
+
+      allow delete: if isAdmin() && isValidId(codeId);
+    }
+
+    match /licenses/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isOwner(userId) && isValidId(userId) && isValidDeviceLicense(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'active' &&
+                       incoming().transferCount == 0 &&
+                       incoming().allowImmediateTransfer == false &&
+                       incoming().keys().hasAll([
+                         'userId', 'ownerEmail', 'boundDeviceId', 'boundCertPrefix',
+                         'activationCodeId', 'status', 'transferCount', 'allowImmediateTransfer',
+                         'boundAt', 'lastHeartbeatAt', 'lastTransferAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'ownerEmail', 'boundDeviceId', 'boundCertPrefix',
+                         'activationCodeId', 'status', 'transferCount', 'allowImmediateTransfer',
+                         'boundAt', 'lastHeartbeatAt', 'lastTransferAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       (
+                         (isAdmin() && incoming().activationCodeId == 'OWNER_DIRECT') ||
+                         (isValidId(incoming().activationCodeId) &&
+                          get(/databases/$(database)/documents/activation_codes/$(incoming().activationCodeId)).data.status == 'unused' &&
+                          getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activationCodeId)).data.status == 'redeemed' &&
+                          getAfter(/databases/$(database)/documents/activation_codes/$(incoming().activationCodeId)).data.redeemedByUid == request.auth.uid)
+                       );
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidDeviceLicense(incoming()) && (
+                       // Action 1: Admin override (reset 60-day cooldown, revoke/restore, or update binding)
+                       (isAdmin() &&
+                        incoming().userId == existing().userId &&
+                        incoming().createdAt == existing().createdAt &&
+                        incoming().activationCodeId == existing().activationCodeId &&
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                          'status', 'allowImmediateTransfer', 'boundDeviceId', 'boundCertPrefix',
+                          'lastTransferAt', 'updatedAt'
+                        ])) ||
+                       // Action 2: Owner silent heartbeat ("النبضة الصامتة") on matching active device
+                       (isOwner(userId) &&
+                        existing().status == 'active' &&
+                        incoming().userId == existing().userId &&
+                        incoming().createdAt == existing().createdAt &&
+                        incoming().boundDeviceId == existing().boundDeviceId &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['lastHeartbeatAt', 'updatedAt'])) ||
+                       // Action 3: Owner self-service screen/car transfer (60-day cooldown OR admin override)
+                       (isOwner(userId) &&
+                        existing().status == 'active' &&
+                        incoming().userId == existing().userId &&
+                        incoming().createdAt == existing().createdAt &&
+                        incoming().activationCodeId == existing().activationCodeId &&
+                        incoming().status == existing().status &&
+                        incoming().boundAt == existing().boundAt &&
+                        (existing().allowImmediateTransfer == true ||
+                         request.time >= existing().lastTransferAt + duration.value(60, 'd')) &&
+                        incoming().boundDeviceId != existing().boundDeviceId &&
+                        incoming().transferCount == existing().transferCount + 1 &&
+                        incoming().allowImmediateTransfer == false &&
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                          'boundDeviceId', 'boundCertPrefix', 'lastTransferAt', 'lastHeartbeatAt',
+                          'transferCount', 'allowImmediateTransfer', 'updatedAt'
+                        ]))
+                     );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+  }
+}

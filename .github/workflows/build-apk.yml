@@ -120,10 +120,19 @@ jobs:
 
       - name: Build Debug APK
         shell: bash
+        env:
+          AUTHORIZED_DEVICE_ID: ${{ secrets.AUTHORIZED_DEVICE_ID }}
+          DEVICE_ACTIVATION_SECRET: ${{ secrets.DEVICE_ACTIVATION_SECRET }}
         run: |
           set -eo pipefail
           LOG=/tmp/gradle_build.log
           trap 'MSG=$(grep -iE "FAILURE:|What went wrong:|Caused by:|e: |ERROR:|Exception" "$LOG" 2>/dev/null | head -n 6 | tr "\n" " "); [ -z "$MSG" ] && MSG=$(tail -n 8 "$LOG" 2>/dev/null | tr "\n" " "); echo "::error title=Gradle Build Failed::$MSG"' ERR
+
+          if [ -n "$AUTHORIZED_DEVICE_ID" ] || [ -n "$DEVICE_ACTIVATION_SECRET" ]; then
+            cp .env.example .env
+            [ -n "$AUTHORIZED_DEVICE_ID" ] && printf "\nAUTHORIZED_DEVICE_ID=%s\n" "$AUTHORIZED_DEVICE_ID" >> .env
+            [ -n "$DEVICE_ACTIVATION_SECRET" ] && printf "\nDEVICE_ACTIVATION_SECRET=%s\n" "$DEVICE_ACTIVATION_SECRET" >> .env
+          fi
 
           VERSION_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
           BASE_CODE=$(grep -m1 'versionCode' app/build.gradle.kts | grep -oE '[0-9]+' | tail -n 1 || echo "15")

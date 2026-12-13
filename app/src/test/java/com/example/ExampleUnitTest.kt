@@ -74,8 +74,19 @@ import com.example.data.telemetry.parseTpmsQuadFrame
 import com.example.data.telemetry.parseVehicleSpeedKmh
 import com.example.data.telemetry.resolveEffectiveOsmSpeedLimit
 import android.content.pm.PackageInstaller
+import com.example.data.apps.buildValidatedNavigationGeoUriString
+import com.example.data.security.CloudDeviceLicense
+import com.example.data.security.CloudLicenseRules
+import com.example.data.security.DeviceIdentitySnapshot
+import com.example.data.security.DeviceLicenseManager
+import com.example.data.security.LicenseLockReason
+import com.example.data.security.LicenseProtectionMode
+import com.example.data.security.OFFLINE_GRACE_MILLIS
+import com.example.data.security.OWNER_ADMIN_EMAIL
+import com.example.data.security.TRANSFER_COOLDOWN_DAYS
 import com.example.data.update.AppUpdateChecker
 import com.example.data.update.AppUpdateInstaller
+import com.google.firebase.Timestamp
 import com.example.ui.MaintenanceCardModel
 import com.example.ui.MaintenanceStatusLevel
 import com.example.ui.components.LiveMapStyleMode
@@ -973,5 +984,206 @@ class ExampleUnitTest {
         assertEquals("أوسمند بلس", resolvePreferredNavigationDisplayName("net.osmand.plus", fakeInstalled))
         assertEquals("OsmAnd", resolvePreferredNavigationDisplayName("net.osmand", emptyList()))
         assertEquals("Waze", resolvePreferredNavigationDisplayName("com.waze", emptyList()))
+    }
+
+    @Test
+    fun singleDeviceBindingActivationAndGeoUriValidationWork() {
+        // 1. Placeholder detection never activates restrictions accidentally
+        assertFalse(DeviceLicenseManager.isConfiguredSecretValue(""))
+        assertFalse(DeviceLicenseManager.isConfiguredSecretValue("optional_authorized_device_id_here"))
+        assertFalse(DeviceLicenseManager.isConfiguredSecretValue("optional_activation_secret_here"))
+        assertTrue(DeviceLicenseManager.isConfiguredSecretValue("my-real-secret-key-99"))
+
+        // 2. Deterministic hardware device ID formatting and normalization
+        val devA = DeviceLicenseManager.computeDeviceId(
+            androidId = "a1b2c3d4e5f60708",
+            packageName = "com.aistudio.havalh9.dashkx",
+            certDigestHex = "89:AC:1F:A7"
+        )
+        val devB = DeviceLicenseManager.computeDeviceId(
+            androidId = "ffeeddccbbaa9988",
+            packageName = "com.aistudio.havalh9.dashkx",
+            certDigestHex = "89:AC:1F:A7"
+        )
+        assertTrue(Regex("^HV9-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$").matches(devA))
+        assertFalse(devA == devB)
+        assertEquals(devA, DeviceLicenseManager.normalizeDeviceIdOrNull(devA.lowercase().replace("-", "")))
+        assertNull(DeviceLicenseManager.normalizeDeviceIdOrNull("invalid-id"))
+
+        val parsedAllow = DeviceLicenseManager.parseAuthorizedDeviceIds("$devA, bad_id , ${devB.lowercase()}")
+        assertEquals(listOf(devA, devB), parsedAllow)
+
+        // 3. Pinned-device mode blocks foreign screens and unlocks pinned screen
+        val idA = DeviceIdentitySnapshot(devA, "CERT_HASH_A", "89:AC:1F:A7", hasValidSignature = true)
+        val idB = DeviceIdentitySnapshot(devB, "CERT_HASH_A", "89:AC:1F:A7", hasValidSignature = true)
+        val pinnedUnlocked = DeviceLicenseManager.evaluateAccessState(
+            identity = idA,
+            settings = CockpitSettings(),
+            authorizedIds = listOf(devA),
+            activationSecret = ""
+        )
+        assertFalse(pinnedUnlocked.isLocked)
+        assertEquals(LicenseProtectionMode.DEVICE_PINNED, pinnedUnlocked.mode)
+
+        val pinnedForeignBlocked = DeviceLicenseManager.evaluateAccessState(
+            identity = idB,
+            settings = CockpitSettings(),
+            authorizedIds = listOf(devA),
+            activationSecret = ""
+        )
+        assertTrue(pinnedForeignBlocked.isLocked)
+        assertEquals(LicenseLockReason.DEVICE_NOT_AUTHORIZED, pinnedForeignBlocked.lockReason)
+
+        // 4. HMAC-SHA256 activation code + anti-cloning DataStore binding proof
+        val secret = "haval-h9-owner-secret-2026"
+        val codeA = DeviceLicenseManager.generateActivationCode(secret, devA)!!
+        assertTrue(Regex("^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$").matches(codeA))
+        assertTrue(DeviceLicenseManager.verifyActivationCode(secret, devA, codeA))
+        assertTrue(DeviceLicenseManager.verifyActivationCode(secret, devA, codeA.lowercase().replace("-", " ")))
+        assertFalse(DeviceLicenseManager.verifyActivationCode(secret, devB, codeA))
+
+        val proofA = DeviceLicenseManager.computeBindingProof(devA, "CERT_HASH_A", secret)
+        val savedSettings = CockpitSettings(
+            activatedDeviceId = devA,
+            activationProofDigest = proofA,
+            activationCertDigest = "CERT_HASH_A"
+        )
+        assertFalse(
+            DeviceLicenseManager.evaluateAccessState(
+                identity = idA,
+                settings = savedSettings,
+                authorizedIds = emptyList(),
+                activationSecret = secret
+            ).isLocked
+        )
+        // Copying DataStore backup onto Device B or tampered signing certificate fails!
+        assertTrue(
+            DeviceLicenseManager.evaluateAccessState(
+                identity = idB,
+                settings = savedSettings,
+                authorizedIds = emptyList(),
+                activationSecret = secret
+            ).isLocked
+        )
+        val tamperedIdA = idA.copy(hasValidSignature = false)
+        assertEquals(
+            LicenseLockReason.TAMPERED_SIGNATURE,
+            DeviceLicenseManager.evaluateAccessState(
+                identity = tamperedIdA,
+                settings = savedSettings,
+                authorizedIds = listOf(devA),
+                activationSecret = secret
+            ).lockReason
+        )
+
+        // 5. Brute-force lockout backoff escalation
+        assertEquals(0L, DeviceLicenseManager.computeLockoutDurationMillis(4))
+        assertEquals(30_000L, DeviceLicenseManager.computeLockoutDurationMillis(5))
+        assertEquals(60_000L, DeviceLicenseManager.computeLockoutDurationMillis(8))
+        assertEquals(300_000L, DeviceLicenseManager.computeLockoutDurationMillis(10))
+
+        // 6. Locale-safe geo URI bounds validation
+        assertEquals(
+            "geo:24.713600,46.675300?q=24.713600,46.675300",
+            buildValidatedNavigationGeoUriString(24.7136, 46.6753, null)
+        )
+        assertEquals(
+            "geo:0,0?q=",
+            buildValidatedNavigationGeoUriString(Double.NaN, 46.6753, null)
+        )
+        assertEquals(
+            "geo:0,0?q=",
+            buildValidatedNavigationGeoUriString(95.0, 46.6753, null)
+        )
+    }
+
+    @Test
+    fun cloudLicenseRulesCooldownOfflineGraceAndAdminChecksWork() {
+        // 1. Activation code normalization and CSPRNG generation
+        assertEquals("HV9-ABCD-2345-EFGH", CloudLicenseRules.normalizeActivationCodeIdOrNull("hv9 abcd 2345 efgh"))
+        assertEquals("HV9-ABCD-2345-EFGH", CloudLicenseRules.normalizeActivationCodeIdOrNull("ABCD2345EFGH"))
+        assertNull(CloudLicenseRules.normalizeActivationCodeIdOrNull(""))
+        assertNull(CloudLicenseRules.normalizeActivationCodeIdOrNull("abc"))
+
+        val generated = CloudLicenseRules.generateOneTimeCodeId()
+        assertTrue(Regex("^HV9-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$").matches(generated))
+        assertEquals(generated, CloudLicenseRules.normalizeActivationCodeIdOrNull(generated))
+
+        // 2. 60-day transfer cooldown & admin override math
+        val nowMs = 1_780_000_000_000L
+        val dayMs = 24L * 60L * 60L * 1000L
+        fun licenseAt(daysAgo: Long, immediate: Boolean = false) = CloudDeviceLicense(
+            userId = "uid1",
+            ownerEmail = "user@gmail.com",
+            boundDeviceId = "HV9-1111-2222-3333",
+            boundCertPrefix = "89:AC:1F:A7",
+            activationCodeId = "HV9-AAAA-BBBB-CCCC",
+            status = "active",
+            allowImmediateTransfer = immediate,
+            lastTransferAt = Timestamp(java.util.Date(nowMs - daysAgo * dayMs))
+        )
+
+        assertEquals(TRANSFER_COOLDOWN_DAYS, CloudLicenseRules.remainingTransferCooldownDays(licenseAt(0L), nowMs))
+        assertEquals(30L, CloudLicenseRules.remainingTransferCooldownDays(licenseAt(30L), nowMs))
+        assertEquals(1L, CloudLicenseRules.remainingTransferCooldownDays(licenseAt(59L), nowMs))
+        assertEquals(0L, CloudLicenseRules.remainingTransferCooldownDays(licenseAt(60L), nowMs))
+        assertEquals(0L, CloudLicenseRules.remainingTransferCooldownDays(licenseAt(1L, immediate = true), nowMs))
+
+        // 3. 30-day offline grace validation (matching uid, active status, valid device binding, <= 30 days)
+        assertTrue(
+            CloudLicenseRules.isOfflineGraceValid(
+                cachedUid = "uid1",
+                currentUid = "uid1",
+                lastVerifiedMillis = nowMs - (10L * dayMs),
+                savedDeviceBindingValid = true,
+                cachedStatus = "active",
+                nowMillis = nowMs
+            )
+        )
+        assertFalse(
+            CloudLicenseRules.isOfflineGraceValid(
+                cachedUid = "uid1",
+                currentUid = "uid1",
+                lastVerifiedMillis = nowMs - (OFFLINE_GRACE_MILLIS + 1000L),
+                savedDeviceBindingValid = true,
+                cachedStatus = "active",
+                nowMillis = nowMs
+            )
+        )
+        assertFalse(
+            CloudLicenseRules.isOfflineGraceValid(
+                cachedUid = "uid1",
+                currentUid = "uid2",
+                lastVerifiedMillis = nowMs - (2L * dayMs),
+                savedDeviceBindingValid = true,
+                cachedStatus = "active",
+                nowMillis = nowMs
+            )
+        )
+        assertFalse(
+            CloudLicenseRules.isOfflineGraceValid(
+                cachedUid = "uid1",
+                currentUid = "uid1",
+                lastVerifiedMillis = nowMs - (2L * dayMs),
+                savedDeviceBindingValid = false,
+                cachedStatus = "active",
+                nowMillis = nowMs
+            )
+        )
+        assertFalse(
+            CloudLicenseRules.isOfflineGraceValid(
+                cachedUid = "uid1",
+                currentUid = "uid1",
+                lastVerifiedMillis = nowMs - (2L * dayMs),
+                savedDeviceBindingValid = true,
+                cachedStatus = "revoked",
+                nowMillis = nowMs
+            )
+        )
+
+        // 4. Verified owner-admin email check
+        assertTrue(CloudLicenseRules.isVerifiedAdmin(OWNER_ADMIN_EMAIL.uppercase(), isEmailVerified = true))
+        assertFalse(CloudLicenseRules.isVerifiedAdmin(OWNER_ADMIN_EMAIL, isEmailVerified = false))
+        assertFalse(CloudLicenseRules.isVerifiedAdmin("other@gmail.com", isEmailVerified = true))
     }
 }

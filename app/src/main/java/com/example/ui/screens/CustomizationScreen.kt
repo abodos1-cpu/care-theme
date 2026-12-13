@@ -102,14 +102,22 @@ import com.example.data.preferences.WeatherEffectPreviewMode
 import com.example.data.preferences.WeatherIconStyle
 import com.example.data.preferences.WeatherScreenEffectStyle
 import com.example.data.preferences.resolveHudGlassColor
+import com.example.data.security.CloudActivationCode
+import com.example.data.security.CloudDeviceLicense
+import com.example.data.security.CloudGateUiState
+import com.example.data.security.CloudUiState
+import com.example.data.security.DeviceLicenseUiState
 import com.example.data.telemetry.ObdAdapterType
 import com.example.data.telemetry.ObdLiveSnapshot
 import com.example.data.update.ApkDownloadResult
 import com.example.data.update.ApkInstallUiState
 import com.example.data.update.UpdateCheckState
 import com.example.ui.CockpitDestination
+import com.example.ui.components.AdminLicenseManagerCard
 import com.example.ui.components.AppUpdateCard
+import com.example.ui.components.CloudProtectionSettingsCard
 import com.example.ui.components.CockpitLayoutEditorContent
+import com.example.ui.components.DeviceProtectionCard
 import com.example.ui.components.Interactive3DHavalCarView
 import com.example.ui.components.LauncherUtils
 import com.example.ui.components.Obd2ConnectionCard
@@ -228,6 +236,17 @@ fun CustomizationScreen(
     onCheckUpdatesOnly: () -> Unit = {},
     onDirectDownloadUpdate: (String?) -> Unit = {},
     onInstallUpdateFallback: (ApkDownloadResult.ReadyToInstall) -> Unit = {},
+    deviceLicenseState: DeviceLicenseUiState = DeviceLicenseUiState(),
+    onClaimLocalDeviceBinding: () -> Unit = {},
+    onResetLocalDeviceBinding: () -> Unit = {},
+    cloudGateState: CloudGateUiState = CloudGateUiState(),
+    adminGeneratedCodes: List<String> = emptyList(),
+    adminCodesState: CloudUiState<List<CloudActivationCode>> = CloudUiState.Success(emptyList()),
+    adminLicensesState: CloudUiState<List<CloudDeviceLicense>> = CloudUiState.Success(emptyList()),
+    onGenerateAdminCodes: (Int, String) -> Unit = { _, _ -> },
+    onGrantImmediateTransfer: (String) -> Unit = {},
+    onToggleLicenseStatus: (String, String) -> Unit = { _, _ -> },
+    onSignOutCloud: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val accent = LocalCockpitAccent.current
@@ -576,6 +595,41 @@ fun CustomizationScreen(
                 onDirectDownloadAndInstall = onDirectDownloadUpdate,
                 onInstallViaFallback = onInstallUpdateFallback
             )
+        }
+
+        // 0.06 Cloud Single-Device Licensing & Owner Admin Manager
+        item(key = "device_protection_card") {
+            if (cloudGateState.userId.isNotBlank()) {
+                CloudProtectionSettingsCard(
+                    cardGlassColor = cardGlassColor,
+                    deviceId = deviceLicenseState.deviceId,
+                    signingPrefix = deviceLicenseState.signingPrefix,
+                    gateState = cloudGateState,
+                    onSignOut = onSignOutCloud
+                )
+            } else {
+                DeviceProtectionCard(
+                    cardGlassColor = cardGlassColor,
+                    licenseState = deviceLicenseState,
+                    onClaimLocalBinding = onClaimLocalDeviceBinding,
+                    onResetLocalBinding = onResetLocalDeviceBinding
+                )
+            }
+        }
+
+        if (cloudGateState.isOwnerAdmin) {
+            item(key = "admin_license_manager_card") {
+                AdminLicenseManagerCard(
+                    cardGlassColor = cardGlassColor,
+                    gateState = cloudGateState,
+                    generatedCodes = adminGeneratedCodes,
+                    codesState = adminCodesState,
+                    licensesState = adminLicensesState,
+                    onGenerateCodes = onGenerateAdminCodes,
+                    onGrantImmediateTransfer = onGrantImmediateTransfer,
+                    onToggleLicenseStatus = onToggleLicenseStatus
+                )
+            }
         }
 
         // 0.1 OBD-II Multi-Adapter Connection (HAVAL H9 + Auto-Connect)

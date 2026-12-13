@@ -16,6 +16,41 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.example.data.preferences.NAV_APP_BUILTIN_MAP
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Locale
+
+internal fun buildValidatedNavigationGeoUriString(
+    latitude: Double?,
+    longitude: Double?,
+    queryOverride: String?
+): String {
+    val validCoords = latitude != null &&
+        longitude != null &&
+        latitude.isFinite() &&
+        longitude.isFinite() &&
+        latitude in -90.0..90.0 &&
+        longitude in -180.0..180.0
+    val cleanQuery = queryOverride
+        ?.replace(Regex("[\\u0000-\\u001F]"), " ")
+        ?.trim()
+        ?.take(160)
+        ?.takeIf { it.isNotBlank() }
+    val encodedQuery = cleanQuery?.let { Uri.encode(it) }
+    val latStr = if (validCoords) String.format(Locale.US, "%.6f", latitude) else ""
+    val lonStr = if (validCoords) String.format(Locale.US, "%.6f", longitude) else ""
+
+    return when {
+        encodedQuery != null && validCoords -> "geo:$latStr,$lonStr?q=$encodedQuery"
+        encodedQuery != null -> "geo:0,0?q=$encodedQuery"
+        validCoords -> "geo:$latStr,$lonStr?q=$latStr,$lonStr"
+        else -> "geo:0,0?q="
+    }
+}
+
+private fun buildValidatedNavigationGeoUri(
+    latitude: Double?,
+    longitude: Double?,
+    queryOverride: String?
+): Uri = Uri.parse(buildValidatedNavigationGeoUriString(latitude, longitude, queryOverride))
 
 enum class DeviceAppCategory(val id: String, val labelAr: String) {
     ALL("all", "جميع التطبيقات"),
@@ -249,22 +284,19 @@ object DeviceAppsLoader {
             return
         }
 
-        val targetPackage = cleanPref.ifBlank { "com.google.android.apps.maps" }
-        val encodedQuery = queryOverride?.takeIf { it.isNotBlank() }?.let { Uri.encode(it) }
-        val geoUri = when {
-            encodedQuery != null && latitude != null && longitude != null ->
-                Uri.parse("geo:$latitude,$longitude?q=$encodedQuery")
-            encodedQuery != null ->
-                Uri.parse("geo:0,0?q=$encodedQuery")
-            latitude != null && longitude != null ->
-                Uri.parse("geo:$latitude,$longitude?q=$latitude,$longitude")
-            else ->
-                Uri.parse("geo:0,0?q=")
-        }
+        val targetPackage = cleanPref
+            .takeIf { com.example.data.preferences.isValidDockAppPackage(it) }
+            ?: "com.google.android.apps.maps"
+        val cleanQuery = queryOverride?.trim()?.take(160)?.takeIf { it.isNotBlank() }
+        val geoUri = buildValidatedNavigationGeoUri(
+            latitude = latitude,
+            longitude = longitude,
+            queryOverride = cleanQuery
+        )
 
         // When no specific destination query is requested, open the chosen navigation app directly in full screen
         // instead of forcing split-screen or dropping a redundant search pin on the car's current coordinates.
-        if (encodedQuery == null && launchApp(context, targetPackage, adjacentSplit = adjacentSplit)) {
+        if (cleanQuery == null && launchApp(context, targetPackage, adjacentSplit = adjacentSplit)) {
             return
         }
 

@@ -336,7 +336,7 @@ private class ClassicBluetoothObdTransport(
         val out = output ?: return@withContext null
         val inp = input ?: return@withContext null
         try {
-            while (inp.available() > 0) inp.read()
+            drainAvailableInput(inp)
             out.write("$command\r".toByteArray(Charsets.US_ASCII))
             out.flush()
             readUntilPrompt(inp, timeoutMs)
@@ -386,7 +386,7 @@ private class WifiTcpObdTransport(
         val out = output ?: return@withContext null
         val inp = input ?: return@withContext null
         try {
-            while (inp.available() > 0) inp.read()
+            drainAvailableInput(inp)
             out.write("$command\r".toByteArray(Charsets.US_ASCII))
             out.flush()
             readUntilPrompt(inp, timeoutMs)
@@ -416,6 +416,7 @@ private class BleGattObdTransport(
     )
     private val cccdUuid = UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")
 
+    private val bleLock = Any()
     private var gatt: BluetoothGatt? = null
     private var writeChar: BluetoothGattCharacteristic? = null
     private var readyDeferred: CompletableDeferred<Boolean>? = null
@@ -425,20 +426,24 @@ private class BleGattObdTransport(
     @SuppressLint("MissingPermission")
     override suspend fun open(): Boolean = withContext(Dispatchers.IO) {
         val ready = CompletableDeferred<Boolean>()
-        readyDeferred = ready
+        synchronized(bleLock) {
+            readyDeferred = ready
+        }
         val cb = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
                     g.discoverServices()
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                    readyDeferred?.complete(false)
-                    commandDeferred?.complete("")
+                    synchronized(bleLock) {
+                        readyDeferred?.complete(false)
+                        commandDeferred?.complete("")
+                    }
                 }
             }
 
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
                 if (status != BluetoothGatt.GATT_SUCCESS) {
-                    readyDeferred?.complete(false)
+                    synchronized(bleLock) { readyDeferred?.complete(false) }
                     return
                 }
                 val service = knownServices.firstNotNullOfOrNull { g.getService(it) }
@@ -450,7 +455,7 @@ private class BleGattObdTransport(
                     }
 
                 if (service == null) {
-                    readyDeferred?.complete(false)
+                    synchronized(bleLock) { readyDeferred?.complete(false) }
                     return
                 }
 
@@ -478,7 +483,7 @@ private class BleGattObdTransport(
                         }
                     }
                 }
-                readyDeferred?.complete(wrCh != null)
+                synchronized(bleLock) { readyDeferred?.complete(wrCh != null) }
             }
 
             @Deprecated("Deprecated in Android 13")
@@ -509,7 +514,7 @@ private class BleGattObdTransport(
     }
 
     private fun handleIncomingChunk(chunk: String) {
-        synchronized(responseBuffer) {
+        synchronized(bleLock) {
             if (responseBuffer.length + chunk.length > 4096) {
                 responseBuffer.clear()
             }
@@ -526,9 +531,12 @@ private class BleGattObdTransport(
     override suspend fun sendCommand(command: String, timeoutMs: Long): String? = withContext(Dispatchers.IO) {
         val g = gatt ?: return@withContext null
         val ch = writeChar ?: return@withContext null
-        synchronized(responseBuffer) { responseBuffer.clear() }
         val deferred = CompletableDeferred<String>()
-        commandDeferred = deferred
+        synchronized(bleLock) {
+            responseBuffer.clear()
+            commandDeferred?.complete("")
+            commandDeferred = deferred
+        }
         val payload = "$command\r".toByteArray(Charsets.US_ASCII)
         val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val writeType = if ((ch.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) {
@@ -543,21 +551,44 @@ private class BleGattObdTransport(
             @Suppress("DEPRECATION")
             g.writeCharacteristic(ch)
         }
-        if (!ok) return@withContext null
-        withTimeoutOrNull(timeoutMs) { deferred.await() }
+        if (!ok) {
+            synchronized(bleLock) {
+                if (commandDeferred === deferred) commandDeferred = null
+            }
+            return@withContext null
+        }
+        try {
+            withTimeoutOrNull(timeoutMs) { deferred.await() }
+        } finally {
+            synchronized(bleLock) {
+                if (commandDeferred === deferred) commandDeferred = null
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
     override fun close() {
-        readyDeferred?.complete(false)
-        readyDeferred = null
-        commandDeferred?.complete("")
-        commandDeferred = null
-        synchronized(responseBuffer) { responseBuffer.clear() }
+        synchronized(bleLock) {
+            readyDeferred?.complete(false)
+            readyDeferred = null
+            commandDeferred?.complete("")
+            commandDeferred = null
+            responseBuffer.clear()
+        }
         try { gatt?.disconnect() } catch (_: Exception) {}
         try { gatt?.close() } catch (_: Exception) {}
         gatt = null
         writeChar = null
+    }
+}
+
+private fun drainAvailableInput(input: InputStream, maxBytes: Int = 4096) {
+    var drained = 0
+    val discard = ByteArray(256)
+    while (drained < maxBytes && input.available() > 0) {
+        val read = input.read(discard, 0, minOf(discard.size, maxBytes - drained))
+        if (read <= 0) break
+        drained += read
     }
 }
 
@@ -569,7 +600,9 @@ private fun readUntilPrompt(input: InputStream, timeoutMs: Long): String {
         val avail = input.available()
         if (avail > 0) {
             val count = input.read(buf, 0, avail.coerceAtMost(buf.size))
+            if (count < 0) break
             if (count > 0) {
+                if (sb.length + count > 4096) break
                 sb.append(String(buf, 0, count, Charsets.US_ASCII))
                 if (sb.contains(">")) break
             }

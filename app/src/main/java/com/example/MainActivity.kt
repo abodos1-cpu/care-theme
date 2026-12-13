@@ -19,6 +19,12 @@ class MainActivity : ComponentActivity() {
     private val cockpitViewModel: CockpitViewModel by viewModels()
     private var lastSystemBarHideMillis: Long = 0L
 
+    private val hideSystemBarsRunnable = Runnable {
+        if (!isFinishing && !isDestroyed && hasWindowFocus()) {
+            hideSystemBarsIfVisible()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -34,33 +40,33 @@ class MainActivity : ComponentActivity() {
         setContent {
             HavalCockpitApp(viewModel = cockpitViewModel)
         }
-
-        window.decorView.post {
-            hideSystemBarsIfVisible(force = true)
-        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        window.decorView.removeCallbacks(hideSystemBarsRunnable)
         if (hasFocus && !isFinishing && !isDestroyed) {
             val now = android.os.SystemClock.uptimeMillis()
             if (lastSystemBarHideMillis != 0L && now - lastSystemBarHideMillis < 2500L) return
-            window.decorView.post {
-                hideSystemBarsIfVisible(force = false)
-            }
+            window.decorView.postDelayed(hideSystemBarsRunnable, 450L)
         }
     }
 
-    private fun hideSystemBarsIfVisible(force: Boolean) {
-        if (isFinishing || isDestroyed) return
+    override fun onDestroy() {
+        window.decorView.removeCallbacks(hideSystemBarsRunnable)
+        super.onDestroy()
+    }
+
+    private fun hideSystemBarsIfVisible() {
+        if (isFinishing || isDestroyed || !hasWindowFocus()) return
         val rootInsets = ViewCompat.getRootWindowInsets(window.decorView)
         val barsVisible = if (rootInsets != null) {
             rootInsets.isVisible(WindowInsetsCompat.Type.statusBars()) ||
                 rootInsets.isVisible(WindowInsetsCompat.Type.navigationBars())
         } else {
-            force
+            true
         }
-        if (!barsVisible && !force) return
+        if (!barsVisible) return
         lastSystemBarHideMillis = android.os.SystemClock.uptimeMillis()
         WindowCompat.getInsetsController(window, window.decorView)
             .hide(WindowInsetsCompat.Type.systemBars())

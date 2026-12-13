@@ -602,7 +602,7 @@ class HeadUnitBluetoothHfpClient(private val context: Context) {
                 proxyClass.getMethod("dial", BluetoothDevice::class.java, Uri::class.java)
             }.getOrNull()
             if (dialUriMethod != null) {
-                val result = dialUriMethod.invoke(activeProxy, device, Uri.parse("tel:$cleaned"))
+                val result = dialUriMethod.invoke(activeProxy, device, Uri.fromParts("tel", cleaned, null))
                 if (result != false) {
                     hfpBlockedByRom = false
                     return HfpDialAttempt(

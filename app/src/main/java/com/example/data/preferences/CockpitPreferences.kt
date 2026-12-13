@@ -3,10 +3,12 @@ package com.example.data.preferences
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -24,8 +26,10 @@ import com.example.ui.theme.ReadyThemePresets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 private fun finiteFloat(value: Float, fallback: Float): Float =
     if (value.isFinite()) value else fallback
@@ -33,7 +37,10 @@ private fun finiteFloat(value: Float, fallback: Float): Float =
 private fun finiteDouble(value: Double, fallback: Double): Double =
     if (value.isFinite()) value else fallback
 
-private val Context.cockpitDataStore by preferencesDataStore(name = "haval_h9_prefs")
+private val Context.cockpitDataStore by preferencesDataStore(
+    name = "haval_h9_prefs",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
 
 enum class SpeedometerStyle(val id: String, val titleAr: String, val subtitleAr: String, val shortLabelAr: String) {
     CLASSIC_ANALOG("classic_analog", "كلاسيكي بعقرب", "عداد دائري تقليدي مع RPM", "كلاسيكي"),
@@ -526,7 +533,15 @@ data class CockpitSettings(
     val selectedVehicleColorId: String = "black",
     val weatherIconStyle: WeatherIconStyle = WeatherIconStyle.VOLUMETRIC_3D,
     val weatherScreenEffectStyle: WeatherScreenEffectStyle = WeatherScreenEffectStyle.DYNAMIC_AUTO,
-    val weatherEffectPreviewMode: WeatherEffectPreviewMode = WeatherEffectPreviewMode.LIVE_AUTO
+    val weatherEffectPreviewMode: WeatherEffectPreviewMode = WeatherEffectPreviewMode.LIVE_AUTO,
+    val activatedDeviceId: String = "",
+    val activationProofDigest: String = "",
+    val activationCertDigest: String = "",
+    val failedActivationAttempts: Int = 0,
+    val activationLockoutUntilMillis: Long = 0L,
+    val cloudLicenseUid: String = "",
+    val lastCloudVerifiedMillis: Long = 0L,
+    val cloudLicenseStatus: String = ""
 )
 
 class CockpitPreferencesRepository(private val context: Context) {
@@ -649,9 +664,25 @@ class CockpitPreferencesRepository(private val context: Context) {
         val WEATHER_ICON_STYLE = stringPreferencesKey("weather_icon_style")
         val WEATHER_SCREEN_EFFECT_STYLE = stringPreferencesKey("weather_screen_effect_style")
         val WEATHER_EFFECT_PREVIEW_MODE = stringPreferencesKey("weather_effect_preview_mode")
+        val ACTIVATED_DEVICE_ID = stringPreferencesKey("activated_device_id")
+        val ACTIVATION_PROOF_DIGEST = stringPreferencesKey("activation_proof_digest")
+        val ACTIVATION_CERT_DIGEST = stringPreferencesKey("activation_cert_digest")
+        val FAILED_ACTIVATION_ATTEMPTS = intPreferencesKey("failed_activation_attempts")
+        val ACTIVATION_LOCKOUT_UNTIL_MILLIS = longPreferencesKey("activation_lockout_until_millis")
+        val CLOUD_LICENSE_UID = stringPreferencesKey("cloud_license_uid")
+        val LAST_CLOUD_VERIFIED_MILLIS = longPreferencesKey("last_cloud_verified_millis")
+        val CLOUD_LICENSE_STATUS = stringPreferencesKey("cloud_license_status")
     }
 
-    val settingsFlow: Flow<CockpitSettings> = context.cockpitDataStore.data.map { prefs ->
+    val settingsFlow: Flow<CockpitSettings> = context.cockpitDataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { prefs ->
         val accent = CockpitAccentTheme.fromId(
             prefs[Keys.ACCENT_THEME] ?: CockpitAccentTheme.LUXURY_GOLD.id
         )
@@ -862,7 +893,15 @@ class CockpitPreferencesRepository(private val context: Context) {
             ),
             weatherEffectPreviewMode = WeatherEffectPreviewMode.fromId(
                 prefs[Keys.WEATHER_EFFECT_PREVIEW_MODE] ?: WeatherEffectPreviewMode.LIVE_AUTO.id
-            )
+            ),
+            activatedDeviceId = prefs[Keys.ACTIVATED_DEVICE_ID].orEmpty().trim().take(64),
+            activationProofDigest = prefs[Keys.ACTIVATION_PROOF_DIGEST].orEmpty().trim().take(128),
+            activationCertDigest = prefs[Keys.ACTIVATION_CERT_DIGEST].orEmpty().trim().take(128),
+            failedActivationAttempts = (prefs[Keys.FAILED_ACTIVATION_ATTEMPTS] ?: 0).coerceIn(0, 100),
+            activationLockoutUntilMillis = (prefs[Keys.ACTIVATION_LOCKOUT_UNTIL_MILLIS] ?: 0L).coerceAtLeast(0L),
+            cloudLicenseUid = prefs[Keys.CLOUD_LICENSE_UID].orEmpty().trim().take(128),
+            lastCloudVerifiedMillis = (prefs[Keys.LAST_CLOUD_VERIFIED_MILLIS] ?: 0L).coerceAtLeast(0L),
+            cloudLicenseStatus = prefs[Keys.CLOUD_LICENSE_STATUS].orEmpty().trim().take(32)
         )
     }
 
@@ -1707,5 +1746,72 @@ class CockpitPreferencesRepository(private val context: Context) {
 
     suspend fun setWeatherEffectPreviewMode(mode: WeatherEffectPreviewMode) {
         updatePrefs { it[Keys.WEATHER_EFFECT_PREVIEW_MODE] = mode.id }
+    }
+
+    suspend fun saveDeviceActivationBinding(
+        deviceId: String,
+        proofDigest: String,
+        certDigest: String
+    ) {
+        updatePrefs {
+            it[Keys.ACTIVATED_DEVICE_ID] = deviceId.trim().take(64)
+            it[Keys.ACTIVATION_PROOF_DIGEST] = proofDigest.trim().take(128)
+            it[Keys.ACTIVATION_CERT_DIGEST] = certDigest.trim().take(128)
+            it[Keys.FAILED_ACTIVATION_ATTEMPTS] = 0
+            it[Keys.ACTIVATION_LOCKOUT_UNTIL_MILLIS] = 0L
+        }
+    }
+
+    suspend fun clearDeviceActivationBinding() {
+        updatePrefs {
+            it.remove(Keys.ACTIVATED_DEVICE_ID)
+            it.remove(Keys.ACTIVATION_PROOF_DIGEST)
+            it.remove(Keys.ACTIVATION_CERT_DIGEST)
+        }
+    }
+
+    suspend fun recordFailedActivationAttempt(attempts: Int, lockoutUntilMillis: Long) {
+        updatePrefs {
+            it[Keys.FAILED_ACTIVATION_ATTEMPTS] = attempts.coerceIn(0, 100)
+            it[Keys.ACTIVATION_LOCKOUT_UNTIL_MILLIS] = lockoutUntilMillis.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun clearActivationFailures() {
+        updatePrefs {
+            it[Keys.FAILED_ACTIVATION_ATTEMPTS] = 0
+            it[Keys.ACTIVATION_LOCKOUT_UNTIL_MILLIS] = 0L
+        }
+    }
+
+    suspend fun saveCloudLicenseCache(
+        uid: String,
+        deviceId: String,
+        proofDigest: String,
+        certDigest: String,
+        verifiedMillis: Long,
+        status: String
+    ) {
+        updatePrefs {
+            it[Keys.CLOUD_LICENSE_UID] = uid.trim().take(128)
+            it[Keys.ACTIVATED_DEVICE_ID] = deviceId.trim().take(64)
+            it[Keys.ACTIVATION_PROOF_DIGEST] = proofDigest.trim().take(128)
+            it[Keys.ACTIVATION_CERT_DIGEST] = certDigest.trim().take(128)
+            it[Keys.LAST_CLOUD_VERIFIED_MILLIS] = verifiedMillis.coerceAtLeast(0L)
+            it[Keys.CLOUD_LICENSE_STATUS] = status.trim().take(32)
+            it[Keys.FAILED_ACTIVATION_ATTEMPTS] = 0
+            it[Keys.ACTIVATION_LOCKOUT_UNTIL_MILLIS] = 0L
+        }
+    }
+
+    suspend fun clearCloudLicenseCache() {
+        updatePrefs {
+            it.remove(Keys.CLOUD_LICENSE_UID)
+            it.remove(Keys.LAST_CLOUD_VERIFIED_MILLIS)
+            it.remove(Keys.CLOUD_LICENSE_STATUS)
+            it.remove(Keys.ACTIVATED_DEVICE_ID)
+            it.remove(Keys.ACTIVATION_PROOF_DIGEST)
+            it.remove(Keys.ACTIVATION_CERT_DIGEST)
+        }
     }
 }
