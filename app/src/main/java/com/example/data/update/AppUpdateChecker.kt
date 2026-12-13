@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
+import com.example.BuildConfig
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -82,11 +83,16 @@ sealed interface ApkInstallUiState {
 
 object AppUpdateChecker {
     const val GITHUB_OWNER = "abodos1-cpu"
-    const val GITHUB_REPO = "HAVAL3"
+    const val GITHUB_REPO = "care-theme"
     const val LATEST_RELEASE_API_URL = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
     const val DIRECT_LATEST_APK_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest/download/car-launcher.apk"
     const val RELEASES_PAGE_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
-    const val EXPECTED_SIGNING_SHA256_PREFIX = "F0:75:A6:B4"
+    const val EXPECTED_SIGNING_SHA256_PREFIX = "89:AC:1F:A7"
+
+    private fun githubApiTokenOrNull(): String? =
+        BuildConfig.GITHUB_UPDATE_TOKEN.trim().takeIf {
+            it.isNotEmpty() && !it.equals("optional_github_token_here", ignoreCase = true)
+        }
 
     private const val MIN_VALID_APK_BYTES = 1_000_000L
     internal const val MAX_VALID_APK_BYTES = 150L * 1024L * 1024L
@@ -114,14 +120,17 @@ object AppUpdateChecker {
         currentVersionCode: Int
     ): UpdateCheckState = withContext(Dispatchers.IO) {
         try {
-            val request = Request.Builder()
+            val requestBuilder = Request.Builder()
                 .url(LATEST_RELEASE_API_URL)
                 .cacheControl(CacheControl.FORCE_NETWORK)
                 .header("Cache-Control", "no-cache, no-store, must-revalidate")
                 .header("Pragma", "no-cache")
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "car-launcher-haval-h9")
-                .build()
+            githubApiTokenOrNull()?.let { token ->
+                requestBuilder.header("Authorization", "Bearer $token")
+            }
+            val request = requestBuilder.build()
 
             client.newCall(request).execute().use { response ->
                 if (response.code == 404) {
@@ -236,13 +245,25 @@ object AppUpdateChecker {
         val finalApkFile = File(updatesDir, "car-launcher.apk")
 
         try {
-            val request = Request.Builder()
+            val apiToken = githubApiTokenOrNull()
+            val isGitHubApiAsset = apiToken != null && sanitizeApiAssetUrl(targetUrl) != null
+            val requestBuilder = Request.Builder()
                 .url(targetUrl)
                 .cacheControl(CacheControl.FORCE_NETWORK)
                 .header("Cache-Control", "no-cache, no-store, must-revalidate")
-                .header("Accept", "application/vnd.android.package-archive, application/octet-stream, */*")
+                .header(
+                    "Accept",
+                    if (isGitHubApiAsset) {
+                        "application/octet-stream"
+                    } else {
+                        "application/vnd.android.package-archive, application/octet-stream, */*"
+                    }
+                )
                 .header("User-Agent", "car-launcher-haval-h9")
-                .build()
+            if (isGitHubApiAsset) {
+                requestBuilder.header("Authorization", "Bearer $apiToken")
+            }
+            val request = requestBuilder.build()
 
             downloadClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
@@ -331,20 +352,27 @@ object AppUpdateChecker {
     }
 
     private fun resolveDownloadTargetUrl(preferredUrl: String?): String {
+        val apiToken = githubApiTokenOrNull()
+        val sanitizedApi = if (apiToken != null) preferredUrl?.let(::sanitizeApiAssetUrl) else null
+        if (sanitizedApi != null) {
+            return sanitizedApi
+        }
         val sanitized = preferredUrl?.let(::sanitizeRepoUrl)
         if (sanitized != null && !sanitized.equals(DIRECT_LATEST_APK_URL, ignoreCase = true)) {
             return sanitized
         }
         // Try resolving the direct tag download asset URL once to minimize redirects
         val resolvedFromApi = runCatching {
-            val request = Request.Builder()
+            val requestBuilder = Request.Builder()
                 .url(LATEST_RELEASE_API_URL)
                 .cacheControl(CacheControl.FORCE_NETWORK)
                 .header("Cache-Control", "no-cache, no-store, must-revalidate")
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "car-launcher-haval-h9")
-                .build()
-            client.newCall(request).execute().use { response ->
+            apiToken?.let { token ->
+                requestBuilder.header("Authorization", "Bearer $token")
+            }
+            client.newCall(requestBuilder.build()).execute().use { response ->
                 if (!response.isSuccessful) return@runCatching null
                 val raw = response.body?.string().orEmpty()
                 if (raw.isBlank()) return@runCatching null
@@ -352,9 +380,11 @@ object AppUpdateChecker {
                 for (i in 0 until assets.length()) {
                     val asset = assets.optJSONObject(i) ?: continue
                     val name = asset.optString("name", "")
-                    val url = asset.optString("browser_download_url", "")
                     if (name.endsWith(".apk", ignoreCase = true)) {
-                        return@runCatching sanitizeRepoUrl(url)
+                        if (apiToken != null) {
+                            sanitizeApiAssetUrl(asset.optString("url", ""))?.let { return@runCatching it }
+                        }
+                        sanitizeRepoUrl(asset.optString("browser_download_url", ""))?.let { return@runCatching it }
                     }
                 }
                 null
@@ -445,14 +475,19 @@ object AppUpdateChecker {
         val notes = json.optString("body", "").trim()
 
         var apkUrl: String? = null
+        val useApiAssetUrl = githubApiTokenOrNull() != null
         val assets = json.optJSONArray("assets")
         if (assets != null) {
             for (i in 0 until assets.length()) {
                 val asset = assets.optJSONObject(i) ?: continue
                 val assetName = asset.optString("name", "")
-                val downloadUrl = asset.optString("browser_download_url", "")
                 if (assetName.endsWith(".apk", ignoreCase = true)) {
-                    apkUrl = sanitizeRepoUrl(downloadUrl)
+                    apkUrl = if (useApiAssetUrl) {
+                        sanitizeApiAssetUrl(asset.optString("url", ""))
+                            ?: sanitizeRepoUrl(asset.optString("browser_download_url", ""))
+                    } else {
+                        sanitizeRepoUrl(asset.optString("browser_download_url", ""))
+                    }
                     if (apkUrl != null) break
                 }
             }
@@ -529,6 +564,26 @@ object AppUpdateChecker {
         val basePath = "/$GITHUB_OWNER/$GITHUB_REPO"
         val path = parsed.encodedPath
         return if (path == basePath || path.startsWith("$basePath/")) {
+            parsed.toString()
+        } else {
+            null
+        }
+    }
+
+    internal fun sanitizeApiAssetUrl(url: String): String? {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty() || trimmed.any(Char::isWhitespace) || trimmed.contains("..")) {
+            return null
+        }
+        val parsed = trimmed.toHttpUrlOrNull() ?: return null
+        if (parsed.scheme != "https" || !parsed.host.equals("api.github.com", ignoreCase = true)) {
+            return null
+        }
+        if (parsed.encodedUsername.isNotEmpty() || parsed.encodedPassword.isNotEmpty()) {
+            return null
+        }
+        val requiredPrefix = "/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/assets/"
+        return if (parsed.encodedPath.startsWith(requiredPrefix)) {
             parsed.toString()
         } else {
             null

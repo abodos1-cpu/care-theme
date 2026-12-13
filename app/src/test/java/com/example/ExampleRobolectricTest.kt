@@ -37,12 +37,12 @@ class ExampleRobolectricTest {
         val newerReleaseJson = """
             {
               "tag_name": "v3.3-b16",
-              "html_url": "https://github.com/abodos1-cpu/HAVAL3/releases/tag/v3.3-b16",
+              "html_url": "https://github.com/abodos1-cpu/care-theme/releases/tag/v3.3-b16",
               "body": "تحديث جديد",
               "assets": [
                 {
                   "name": "car-launcher.apk",
-                  "browser_download_url": "https://github.com/abodos1-cpu/HAVAL3/releases/download/v3.3-b16/car-launcher.apk"
+                  "browser_download_url": "https://github.com/abodos1-cpu/care-theme/releases/download/v3.3-b16/car-launcher.apk"
                 }
               ]
             }
@@ -52,14 +52,14 @@ class ExampleRobolectricTest {
         val avail = updateAvailable as UpdateCheckState.UpdateAvailable
         assertEquals(16, avail.latestVersionCode)
         assertEquals(
-            "https://github.com/abodos1-cpu/HAVAL3/releases/download/v3.3-b16/car-launcher.apk",
+            "https://github.com/abodos1-cpu/care-theme/releases/download/v3.3-b16/car-launcher.apk",
             avail.apkDownloadUrl
         )
 
         val sameReleaseJson = """
             {
               "tag_name": "v3.3-b15",
-              "html_url": "https://github.com/abodos1-cpu/HAVAL3/releases/tag/v3.3-b15",
+              "html_url": "https://github.com/abodos1-cpu/care-theme/releases/tag/v3.3-b15",
               "assets": []
             }
         """.trimIndent()

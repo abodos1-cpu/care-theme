@@ -325,11 +325,21 @@ class ExampleUnitTest {
 
         assertNotNull(
             AppUpdateChecker.sanitizeRepoUrl(
-                "https://github.com/abodos1-cpu/HAVAL3/releases/latest/download/car-launcher.apk"
+                "https://github.com/abodos1-cpu/care-theme/releases/latest/download/car-launcher.apk"
             )
         )
         assertNull(AppUpdateChecker.sanitizeRepoUrl("https://evil.example.com/fake.apk"))
-        assertTrue(AppUpdateChecker.isMatchingExpectedSignature("F0:75:A6:B4"))
+        assertNotNull(
+            AppUpdateChecker.sanitizeApiAssetUrl(
+                "https://api.github.com/repos/abodos1-cpu/care-theme/releases/assets/123456"
+            )
+        )
+        assertNull(
+            AppUpdateChecker.sanitizeApiAssetUrl(
+                "https://api.github.com/repos/other/care-theme/releases/assets/123456"
+            )
+        )
+        assertTrue(AppUpdateChecker.isMatchingExpectedSignature("89:AC:1F:A7"))
         assertTrue(!AppUpdateChecker.isMatchingExpectedSignature("11:22:33:44"))
 
         // Verify APK ZIP magic header check catches non-APK HTML/corrupt payloads
@@ -374,10 +384,10 @@ class ExampleUnitTest {
         )
         assertEquals(
             "v3.3-b67",
-            AppUpdateChecker.parseLatestTagFromRedirectUrl("https://github.com/abodos1-cpu/HAVAL3/releases/tag/v3.3-b67")
+            AppUpdateChecker.parseLatestTagFromRedirectUrl("https://github.com/abodos1-cpu/care-theme/releases/tag/v3.3-b67")
         )
         assertNull(
-            AppUpdateChecker.parseLatestTagFromRedirectUrl("https://github.com/abodos1-cpu/HAVAL3/releases/latest")
+            AppUpdateChecker.parseLatestTagFromRedirectUrl("https://github.com/abodos1-cpu/care-theme/releases/latest")
         )
     }
 
@@ -851,17 +861,17 @@ class ExampleUnitTest {
         assertFalse(AppUpdateChecker.isArchiveSignatureCompatible(listOf(certA), listOf(certB)))
 
         // 2. GitHub release redirect tag & URL validation (rejects traversal, userinfo, query injection, non-repo hosts)
-        assertNull(AppUpdateChecker.parseLatestTagFromRedirectUrl("https://github.com/abodos1-cpu/HAVAL3/releases/tag/../../evil"))
-        assertNull(AppUpdateChecker.parseLatestTagFromRedirectUrl("https://github.com/abodos1-cpu/HAVAL3/releases/tag/v1%20bad"))
-        assertNull(AppUpdateChecker.parseLatestTagFromRedirectUrl("https://github.com/abodos1-cpu/HAVAL3/releases/tag/.."))
+        assertNull(AppUpdateChecker.parseLatestTagFromRedirectUrl("https://github.com/abodos1-cpu/care-theme/releases/tag/../../evil"))
+        assertNull(AppUpdateChecker.parseLatestTagFromRedirectUrl("https://github.com/abodos1-cpu/care-theme/releases/tag/v1%20bad"))
+        assertNull(AppUpdateChecker.parseLatestTagFromRedirectUrl("https://github.com/abodos1-cpu/care-theme/releases/tag/.."))
         assertEquals(
             "v3.4-b70",
-            AppUpdateChecker.parseLatestTagFromRedirectUrl("https://github.com/abodos1-cpu/HAVAL3/releases/tag/v3.4-b70?utm=1")
+            AppUpdateChecker.parseLatestTagFromRedirectUrl("https://github.com/abodos1-cpu/care-theme/releases/tag/v3.4-b70?utm=1")
         )
-        assertNull(AppUpdateChecker.sanitizeRepoUrl("https://github.com/other/HAVAL3/releases/download/v3.3/car-launcher.apk"))
-        assertNull(AppUpdateChecker.sanitizeRepoUrl("https://user:pass@github.com/abodos1-cpu/HAVAL3/releases/latest"))
-        assertNull(AppUpdateChecker.sanitizeRepoUrl("https://github.com/abodos1-cpu/HAVAL3/releases/../../other"))
-        assertNull(AppUpdateChecker.sanitizeRepoUrl("http://github.com/abodos1-cpu/HAVAL3/releases/latest"))
+        assertNull(AppUpdateChecker.sanitizeRepoUrl("https://github.com/other/care-theme/releases/download/v3.3/car-launcher.apk"))
+        assertNull(AppUpdateChecker.sanitizeRepoUrl("https://user:pass@github.com/abodos1-cpu/care-theme/releases/latest"))
+        assertNull(AppUpdateChecker.sanitizeRepoUrl("https://github.com/abodos1-cpu/care-theme/releases/../../other"))
+        assertNull(AppUpdateChecker.sanitizeRepoUrl("http://github.com/abodos1-cpu/care-theme/releases/latest"))
 
         // 3. OBD-II Wi-Fi host validation
         assertTrue(isValidObdWifiHost("192.168.0.10"))
