@@ -296,7 +296,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Eagerly,
+            started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = HardwareActivationSnapshot()
         )
     private val licenseTickFlow = MutableStateFlow(System.currentTimeMillis())
@@ -560,7 +560,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Eagerly,
+            started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = CockpitUiState()
         )
 
@@ -581,7 +581,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         viewModelScope.launch(Dispatchers.Default) {
-            delay(200L)
+            delay(1_400L)
             observeSpeedAndStreetAlerts()
             observeVehicleSafetyAlerts()
             observeMaintenanceReminders()
@@ -591,7 +591,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             val initialSettings = prefsRepo.settingsFlow.first()
             maintenanceRepo.ensureSeeded(initialSettings.odometerKm)
-            delay(750L)
+            delay(1_600L)
             connectivityMonitor.startMonitoring()
             telemetryManager.startCompassUpdates()
             delay(750L)

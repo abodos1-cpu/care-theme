@@ -117,7 +117,7 @@ fun CloudAuthSignInGate(
     LaunchedEffect(Unit) {
         withFrameNanos { }
         withFrameNanos { }
-        delay(450L)
+        delay(1_400L)
         if (hasValidSignature) {
             attemptAutoSignIn(
                 context = context,

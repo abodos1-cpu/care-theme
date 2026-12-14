@@ -321,6 +321,7 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
         context
     ) {
         withFrameNanos { }
+        withFrameNanos { }
         val (auth, firestore) = withContext(Dispatchers.IO) {
             val appCtx = context.applicationContext
             val databaseId = appCtx.getString(R.string.firestore_database_id)
@@ -350,17 +351,24 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
             val resolvedDeviceIdentity = hwActivation.deviceIdentity
             val isLocallyUnlocked = hwActivation.hasValidLocalCloudActivation
             if (runtime !is CloudAuthRuntimeState.Ready || !hwActivation.isLoaded || resolvedDeviceIdentity == null) {
+                var showLoadingSpinner by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    kotlinx.coroutines.delay(350L)
+                    showLoadingSpinner = true
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(ObsidianBlack),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(34.dp),
-                        strokeWidth = 3.dp,
-                        color = LocalCockpitAccent.current.primary
-                    )
+                    if (showLoadingSpinner) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(34.dp),
+                            strokeWidth = 3.dp,
+                            color = LocalCockpitAccent.current.primary
+                        )
+                    }
                 }
             } else {
             val activeUser = runtime.user
