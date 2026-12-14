@@ -151,6 +151,17 @@ object CloudLicenseRules {
         }
     }
 
+    fun isPermanentDeviceActivationValid(
+        cachedUid: String,
+        currentUid: String,
+        savedDeviceBindingValid: Boolean,
+        cachedStatus: String
+    ): Boolean {
+        if (cachedUid.isBlank() || cachedUid != currentUid) return false
+        if (!savedDeviceBindingValid) return false
+        return cachedStatus == "active"
+    }
+
     fun isOfflineGraceValid(
         cachedUid: String,
         currentUid: String,

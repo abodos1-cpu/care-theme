@@ -51,6 +51,7 @@ import com.example.data.telemetry.VehicleTelemetryState
 import com.example.data.weather.WeatherPresets
 import com.example.data.weather.WeatherService
 import com.example.data.weather.WeatherUiState
+import com.example.data.security.CloudLicenseRules
 import com.example.data.security.DeviceIdentitySnapshot
 import com.example.data.security.DeviceLicenseManager
 import com.example.data.security.DeviceLicenseUiState
@@ -79,6 +80,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -166,6 +168,15 @@ data class AppUpdateUiBundle(
 )
 
 @Immutable
+data class HardwareActivationSnapshot(
+    val isLoaded: Boolean = false,
+    val deviceIdentity: DeviceIdentitySnapshot? = null,
+    val hasValidLocalCloudActivation: Boolean = false,
+    val activatedUid: String = "",
+    val activatedEmail: String = ""
+)
+
+@Immutable
 data class CockpitUiState(
     val settings: CockpitSettings = CockpitSettings(),
     val telemetry: VehicleTelemetryState = VehicleTelemetryState(),
@@ -239,6 +250,55 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     val currentDeviceIdentityFlow: StateFlow<DeviceIdentitySnapshot?> = deviceIdentityFlow.asStateFlow()
     val preferencesRepository: CockpitPreferencesRepository get() = prefsRepo
     private val keystoreTagFlow = MutableStateFlow<Pair<Boolean, ByteArray?>>(false to null)
+    private val loadedSettingsFlow = prefsRepo.settingsFlow
+        .map { true to it }
+        .onStart { emit(false to CockpitSettings()) }
+    val hardwareActivationFlow: StateFlow<HardwareActivationSnapshot> = combine(
+        deviceIdentityFlow,
+        keystoreTagFlow,
+        loadedSettingsFlow
+    ) { identity, (keystoreLoaded, keystoreTag), (settingsLoaded, settings) ->
+        if (!settingsLoaded || identity == null || !keystoreLoaded) {
+            HardwareActivationSnapshot(
+                isLoaded = false,
+                deviceIdentity = identity
+            )
+        } else {
+            val secret = DeviceLicenseManager.readConfiguredActivationSecret()
+            val expectedProof = DeviceLicenseManager.computeBindingProof(
+                deviceId = identity.deviceId,
+                certDigestHex = identity.certDigestHex,
+                secret = secret,
+                keystoreMacBytes = keystoreTag
+            )
+            val savedBindingValid = DeviceLicenseManager.isSavedBindingValidForDevice(
+                identity = identity,
+                settings = settings,
+                secret = secret,
+                expectedProofDigestOverride = expectedProof
+            )
+            val localCloudActive = identity.hasValidSignature &&
+                CloudLicenseRules.isPermanentDeviceActivationValid(
+                    cachedUid = settings.cloudLicenseUid,
+                    currentUid = settings.cloudLicenseUid,
+                    savedDeviceBindingValid = savedBindingValid,
+                    cachedStatus = settings.cloudLicenseStatus
+                )
+            HardwareActivationSnapshot(
+                isLoaded = true,
+                deviceIdentity = identity,
+                hasValidLocalCloudActivation = localCloudActive,
+                activatedUid = if (localCloudActive) settings.cloudLicenseUid else "",
+                activatedEmail = if (localCloudActive) settings.cloudLicenseEmail else ""
+            )
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = HardwareActivationSnapshot()
+        )
     private val licenseTickFlow = MutableStateFlow(System.currentTimeMillis())
     private val licenseFeedbackErrorFlow = MutableStateFlow("")
     private var licenseLockoutJob: Job? = null

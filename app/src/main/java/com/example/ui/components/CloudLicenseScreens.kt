@@ -374,7 +374,7 @@ fun CloudLicenseGateOverlay(
 
                     CloudGateMode.ACTIVATE_WITH_CODE -> {
                         Text(
-                            text = "يُستخدم كود الشراء لمرة واحدة فقط لربط حسابك بهذه الشاشة، ويعمل بدون إنترنت لمدة $OFFLINE_GRACE_DAYS يوماً مع نبضة تحقق صامتة تلقائية.",
+                            text = "يُستخدم كود الشراء لمرة واحدة فقط لربط حسابك بهذه الشاشة بشكل دائم (بدون إعادة طلب الدخول عند إطفاء السيارة) مع نبضة تحقق صامتة عند توفر الإنترنت.",
                             style = MaterialTheme.typography.bodySmall,
                             color = textColors.secondary,
                             textAlign = TextAlign.Center
@@ -594,8 +594,9 @@ fun CloudProtectionSettingsCard(
                 }
             }
 
+            val linkedEmailLabel = gateState.userEmail.ifBlank { "مرتبط محلياً بهذه الشاشة" }
             Text(
-                text = "الحساب المرتبط: ${gateState.userEmail} • نبضة صامتة تلقائية + عمل بدون إنترنت حتى $OFFLINE_GRACE_DAYS يوماً.",
+                text = "الحساب المرتبط: $linkedEmailLabel • التفعيل دائم على هذه الشاشة (بدون طلب دخول عند إطفاء السيارة) مع نبضة صامتة عند توفر الإنترنت.",
                 style = MaterialTheme.typography.bodySmall,
                 color = textColors.secondary
             )

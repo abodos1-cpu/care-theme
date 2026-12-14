@@ -315,7 +315,7 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
         }
     }
 
-    val deviceIdentity by viewModel.currentDeviceIdentityFlow.collectAsStateWithLifecycle()
+    val hwActivation by viewModel.hardwareActivationFlow.collectAsStateWithLifecycle()
     val cloudRuntimeState by produceState<CloudAuthRuntimeState>(
         initialValue = CloudAuthRuntimeState.Initializing,
         context
@@ -347,8 +347,9 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
             fontColorPreset = state.settings.fontColorPreset
         ) {
             val runtime = cloudRuntimeState
-            val resolvedDeviceIdentity = deviceIdentity
-            if (runtime !is CloudAuthRuntimeState.Ready || resolvedDeviceIdentity == null) {
+            val resolvedDeviceIdentity = hwActivation.deviceIdentity
+            val isLocallyUnlocked = hwActivation.hasValidLocalCloudActivation
+            if (runtime !is CloudAuthRuntimeState.Ready || !hwActivation.isLoaded || resolvedDeviceIdentity == null) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -363,7 +364,7 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                 }
             } else {
             val activeUser = runtime.user
-            if (activeUser == null) {
+            if (!isLocallyUnlocked && activeUser == null) {
                 CloudAuthSignInGate(
                     deviceId = resolvedDeviceIdentity.deviceId,
                     hasValidSignature = resolvedDeviceIdentity.hasValidSignature,
@@ -378,41 +379,79 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                     }
                 )
             } else {
-                val uid = activeUser.uid
-                key(uid) {
+                val uid = activeUser?.uid
+                key(uid ?: "local_bound") {
                     val credentialManager = remember(context) { CredentialManager.create(context) }
                     val authScope = rememberCoroutineScope()
-                    val cloudViewModel: CloudLicenseViewModel = viewModel(
-                        key = uid,
-                        factory = viewModelFactory {
-                            initializer {
-                                CloudLicenseViewModel(
-                                    repository = CloudLicenseRepository(runtime.firestore, runtime.auth),
-                                    prefsRepo = viewModel.preferencesRepository,
-                                    deviceIdentity = resolvedDeviceIdentity,
-                                    currentUserId = uid,
-                                    currentUserEmail = activeUser.email.orEmpty(),
-                                    currentUserDisplayName = activeUser.displayName,
-                                    isEmailVerified = activeUser.isEmailVerified
-                                )
+                    val cloudViewModel: CloudLicenseViewModel? = if (activeUser != null && uid != null) {
+                        viewModel(
+                            key = uid,
+                            factory = viewModelFactory {
+                                initializer {
+                                    CloudLicenseViewModel(
+                                        repository = CloudLicenseRepository(runtime.firestore, runtime.auth),
+                                        prefsRepo = viewModel.preferencesRepository,
+                                        deviceIdentity = resolvedDeviceIdentity,
+                                        currentUserId = uid,
+                                        currentUserEmail = activeUser.email.orEmpty(),
+                                        currentUserDisplayName = activeUser.displayName,
+                                        isEmailVerified = activeUser.isEmailVerified
+                                    )
+                                }
                             }
+                        )
+                    } else {
+                        null
+                    }
+                    val cloudGateState = if (cloudViewModel != null) {
+                        val collected by cloudViewModel.gateState.collectAsStateWithLifecycle()
+                        collected
+                    } else {
+                        remember(hwActivation.activatedUid, hwActivation.activatedEmail) {
+                            CloudGateUiState(
+                                mode = CloudGateMode.UNLOCKED,
+                                userId = hwActivation.activatedUid,
+                                userEmail = hwActivation.activatedEmail,
+                                isEmailVerified = true,
+                                isOwnerAdmin = false
+                            )
                         }
-                    )
-                    val cloudGateState by cloudViewModel.gateState.collectAsStateWithLifecycle()
-                    val adminGeneratedCodes by cloudViewModel.lastGeneratedCodes.collectAsStateWithLifecycle()
-                    val adminCodesState: CloudUiState<List<CloudActivationCode>> by cloudViewModel.adminCodesState.collectAsStateWithLifecycle()
-                    val adminLicensesState: CloudUiState<List<CloudDeviceLicense>> by cloudViewModel.adminLicensesState.collectAsStateWithLifecycle()
+                    }
+                    val adminGeneratedCodes = if (cloudViewModel != null) {
+                        val collected by cloudViewModel.lastGeneratedCodes.collectAsStateWithLifecycle()
+                        collected
+                    } else {
+                        emptyList()
+                    }
+                    val adminCodesState: CloudUiState<List<CloudActivationCode>> = if (cloudViewModel != null) {
+                        val collected by cloudViewModel.adminCodesState.collectAsStateWithLifecycle()
+                        collected
+                    } else {
+                        CloudUiState.Success(emptyList())
+                    }
+                    val adminLicensesState: CloudUiState<List<CloudDeviceLicense>> = if (cloudViewModel != null) {
+                        val collected by cloudViewModel.adminLicensesState.collectAsStateWithLifecycle()
+                        collected
+                    } else {
+                        CloudUiState.Success(emptyList())
+                    }
                     val onSignOutCloud = remember(credentialManager, authScope, cloudViewModel) {
                         {
                             signOutGoogle(
                                 credentialManager = credentialManager,
                                 scope = authScope,
-                                onBeforeSignOut = { cloudViewModel.clearLocalCacheForSignOut() }
+                                onBeforeSignOut = {
+                                    if (cloudViewModel != null) {
+                                        cloudViewModel.clearLocalCacheForSignOut()
+                                    } else {
+                                        viewModel.preferencesRepository.clearCloudLicenseCache()
+                                    }
+                                }
                             )
                         }
                     }
 
-                    if (cloudGateState.mode != CloudGateMode.UNLOCKED) {
+                    if (!isLocallyUnlocked && cloudGateState.mode != CloudGateMode.UNLOCKED && cloudViewModel != null) {
                         CloudLicenseGateOverlay(
                             gateState = cloudGateState,
                             deviceId = resolvedDeviceIdentity.deviceId,
@@ -835,9 +874,9 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                             adminGeneratedCodes = adminGeneratedCodes,
                                             adminCodesState = adminCodesState,
                                             adminLicensesState = adminLicensesState,
-                                            onGenerateAdminCodes = cloudViewModel::generateAdminCodes,
-                                            onGrantImmediateTransfer = cloudViewModel::grantImmediateTransferToUser,
-                                            onToggleLicenseStatus = cloudViewModel::toggleUserLicenseStatus,
+                                            onGenerateAdminCodes = { count, tag -> cloudViewModel?.generateAdminCodes(count, tag) },
+                                            onGrantImmediateTransfer = { targetUid -> cloudViewModel?.grantImmediateTransferToUser(targetUid) },
+                                            onToggleLicenseStatus = { targetUid, status -> cloudViewModel?.toggleUserLicenseStatus(targetUid, status) },
                                             onSignOutCloud = onSignOutCloud,
                                             modifier = Modifier.fillMaxSize()
                                         )

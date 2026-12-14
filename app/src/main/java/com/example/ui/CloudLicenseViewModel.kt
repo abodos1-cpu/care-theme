@@ -161,13 +161,11 @@ class CloudLicenseViewModel(
             secret = secret,
             expectedProofDigestOverride = expectedProof
         )
-        val offlineGraceValid = CloudLicenseRules.isOfflineGraceValid(
+        val permanentActivationValid = CloudLicenseRules.isPermanentDeviceActivationValid(
             cachedUid = settings.cloudLicenseUid,
             currentUid = currentUserId,
-            lastVerifiedMillis = settings.lastCloudVerifiedMillis,
             savedDeviceBindingValid = savedDeviceBindingValid,
-            cachedStatus = settings.cloudLicenseStatus,
-            nowMillis = nowMillis
+            cachedStatus = settings.cloudLicenseStatus
         )
         val offlineDaysLeft = CloudLicenseRules.remainingOfflineGraceDays(
             lastVerifiedMillis = settings.lastCloudVerifiedMillis,
@@ -176,7 +174,7 @@ class CloudLicenseViewModel(
 
         when (licenseState) {
             is CloudUiState.Loading -> {
-                if (offlineGraceValid) {
+                if (permanentActivationValid) {
                     CloudGateUiState(
                         mode = CloudGateMode.UNLOCKED,
                         userId = currentUserId,
@@ -202,7 +200,7 @@ class CloudLicenseViewModel(
             }
 
             is CloudUiState.Error -> {
-                if (offlineGraceValid) {
+                if (permanentActivationValid) {
                     CloudGateUiState(
                         mode = CloudGateMode.UNLOCKED,
                         userId = currentUserId,
@@ -212,7 +210,7 @@ class CloudLicenseViewModel(
                         offlineGraceRemainingDays = offlineDaysLeft,
                         isBusy = busy,
                         errorMessageAr = errorMsg,
-                        statusBannerAr = "يعمل بالوضع غير المتصل (متبقي $offlineDaysLeft يوم قبل الفحص الصامت)"
+                        statusBannerAr = statusMsg
                     )
                 } else {
                     CloudGateUiState(
@@ -344,6 +342,7 @@ class CloudLicenseViewModel(
                         val now = System.currentTimeMillis()
                         prefsRepo.saveCloudLicenseCache(
                             uid = currentUserId,
+                            email = currentUserEmail,
                             deviceId = deviceIdentity.deviceId,
                             proofDigest = proof,
                             certDigest = deviceIdentity.certDigestHex,

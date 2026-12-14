@@ -1185,5 +1185,48 @@ class ExampleUnitTest {
         assertTrue(CloudLicenseRules.isVerifiedAdmin(OWNER_ADMIN_EMAIL.uppercase(), isEmailVerified = true))
         assertFalse(CloudLicenseRules.isVerifiedAdmin(OWNER_ADMIN_EMAIL, isEmailVerified = false))
         assertFalse(CloudLicenseRules.isVerifiedAdmin("other@gmail.com", isEmailVerified = true))
+
+        // 5. Permanent hardware-bound activation across car ACC-off/screen restarts (no 30-day expiry)
+        assertTrue(
+            CloudLicenseRules.isPermanentDeviceActivationValid(
+                cachedUid = "uid1",
+                currentUid = "uid1",
+                savedDeviceBindingValid = true,
+                cachedStatus = "active"
+            )
+        )
+        assertFalse(
+            CloudLicenseRules.isPermanentDeviceActivationValid(
+                cachedUid = "",
+                currentUid = "",
+                savedDeviceBindingValid = true,
+                cachedStatus = "active"
+            )
+        )
+        assertFalse(
+            CloudLicenseRules.isPermanentDeviceActivationValid(
+                cachedUid = "uid1",
+                currentUid = "uid2",
+                savedDeviceBindingValid = true,
+                cachedStatus = "active"
+            )
+        )
+        assertFalse(
+            CloudLicenseRules.isPermanentDeviceActivationValid(
+                cachedUid = "uid1",
+                currentUid = "uid1",
+                savedDeviceBindingValid = false, // screen formatted / Device ID changed
+                cachedStatus = "active"
+            )
+        )
+        assertFalse(
+            CloudLicenseRules.isPermanentDeviceActivationValid(
+                cachedUid = "uid1",
+                currentUid = "uid1",
+                savedDeviceBindingValid = true,
+                cachedStatus = "revoked"
+            )
+        )
+        assertEquals("", CockpitSettings().cloudLicenseEmail)
     }
 }

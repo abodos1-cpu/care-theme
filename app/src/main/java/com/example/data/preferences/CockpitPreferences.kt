@@ -540,6 +540,7 @@ data class CockpitSettings(
     val failedActivationAttempts: Int = 0,
     val activationLockoutUntilMillis: Long = 0L,
     val cloudLicenseUid: String = "",
+    val cloudLicenseEmail: String = "",
     val lastCloudVerifiedMillis: Long = 0L,
     val cloudLicenseStatus: String = ""
 )
@@ -670,6 +671,7 @@ class CockpitPreferencesRepository(private val context: Context) {
         val FAILED_ACTIVATION_ATTEMPTS = intPreferencesKey("failed_activation_attempts")
         val ACTIVATION_LOCKOUT_UNTIL_MILLIS = longPreferencesKey("activation_lockout_until_millis")
         val CLOUD_LICENSE_UID = stringPreferencesKey("cloud_license_uid")
+        val CLOUD_LICENSE_EMAIL = stringPreferencesKey("cloud_license_email")
         val LAST_CLOUD_VERIFIED_MILLIS = longPreferencesKey("last_cloud_verified_millis")
         val CLOUD_LICENSE_STATUS = stringPreferencesKey("cloud_license_status")
     }
@@ -900,6 +902,7 @@ class CockpitPreferencesRepository(private val context: Context) {
             failedActivationAttempts = (prefs[Keys.FAILED_ACTIVATION_ATTEMPTS] ?: 0).coerceIn(0, 100),
             activationLockoutUntilMillis = (prefs[Keys.ACTIVATION_LOCKOUT_UNTIL_MILLIS] ?: 0L).coerceAtLeast(0L),
             cloudLicenseUid = prefs[Keys.CLOUD_LICENSE_UID].orEmpty().trim().take(128),
+            cloudLicenseEmail = prefs[Keys.CLOUD_LICENSE_EMAIL].orEmpty().trim().take(160),
             lastCloudVerifiedMillis = (prefs[Keys.LAST_CLOUD_VERIFIED_MILLIS] ?: 0L).coerceAtLeast(0L),
             cloudLicenseStatus = prefs[Keys.CLOUD_LICENSE_STATUS].orEmpty().trim().take(32)
         )
@@ -1786,6 +1789,7 @@ class CockpitPreferencesRepository(private val context: Context) {
 
     suspend fun saveCloudLicenseCache(
         uid: String,
+        email: String = "",
         deviceId: String,
         proofDigest: String,
         certDigest: String,
@@ -1794,6 +1798,9 @@ class CockpitPreferencesRepository(private val context: Context) {
     ) {
         updatePrefs {
             it[Keys.CLOUD_LICENSE_UID] = uid.trim().take(128)
+            if (email.isNotBlank()) {
+                it[Keys.CLOUD_LICENSE_EMAIL] = email.trim().take(160)
+            }
             it[Keys.ACTIVATED_DEVICE_ID] = deviceId.trim().take(64)
             it[Keys.ACTIVATION_PROOF_DIGEST] = proofDigest.trim().take(128)
             it[Keys.ACTIVATION_CERT_DIGEST] = certDigest.trim().take(128)
@@ -1807,6 +1814,7 @@ class CockpitPreferencesRepository(private val context: Context) {
     suspend fun clearCloudLicenseCache() {
         updatePrefs {
             it.remove(Keys.CLOUD_LICENSE_UID)
+            it.remove(Keys.CLOUD_LICENSE_EMAIL)
             it.remove(Keys.LAST_CLOUD_VERIFIED_MILLIS)
             it.remove(Keys.CLOUD_LICENSE_STATUS)
             it.remove(Keys.ACTIVATED_DEVICE_ID)
