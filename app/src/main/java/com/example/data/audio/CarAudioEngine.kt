@@ -486,10 +486,12 @@ class CarAudioEngine(
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .build()
                 )
-                if (isSafeLocalAudioUri(track.uri)) {
-                    setDataSource(context, track.uri!!)
-                } else if (isSafeAudioStreamUrl(track.streamUrl)) {
-                    setDataSource(track.streamUrl!!)
+                val localUri = track.uri
+                val remoteUrl = track.streamUrl
+                if (localUri != null && isSafeLocalAudioUri(localUri)) {
+                    setDataSource(context, localUri)
+                } else if (remoteUrl != null && isSafeAudioStreamUrl(remoteUrl)) {
+                    setDataSource(remoteUrl)
                 } else {
                     throw IllegalArgumentException("Unsupported media source")
                 }

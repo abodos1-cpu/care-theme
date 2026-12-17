@@ -215,6 +215,7 @@ object DeviceLicenseManager {
         )
     }
 
+    @Synchronized
     fun computeKeystoreBindingTag(deviceId: String, certDigestHex: String): ByteArray? {
         return runCatching {
             val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }

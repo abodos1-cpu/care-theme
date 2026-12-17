@@ -289,7 +289,8 @@ val DEFAULT_HOME_MIDDLE_WIDGETS_ORDER = listOf(
     "prayer_qibla",
     "speedometer",
     "vehicle_badge",
-    "themes_4k"
+    "themes_4k",
+    "smart_advisor"
 )
 
 val DEFAULT_TOP_BAR_ICONS_ORDER = listOf(
@@ -324,6 +325,7 @@ fun resolveDefaultMiddleWidgetPosition(widgetKey: String, isWide: Boolean): Pair
         when (widgetKey) {
             "vehicle_badge" -> 0.11f to 0.08f
             "themes_4k" -> 0.10f to 0.25f
+            "smart_advisor" -> 0.10f to 0.40f
             "weather_widget" -> 0.46f to 0.16f
             "vehicle_hero" -> 0.45f to 0.60f
             "speedometer" -> 0.83f to 0.50f
@@ -334,6 +336,7 @@ fun resolveDefaultMiddleWidgetPosition(widgetKey: String, isWide: Boolean): Pair
         when (widgetKey) {
             "vehicle_badge" -> 0.21f to 0.06f
             "themes_4k" -> 0.19f to 0.16f
+            "smart_advisor" -> 0.19f to 0.26f
             "weather_widget" -> 0.68f to 0.11f
             "vehicle_hero" -> 0.50f to 0.46f
             "prayer_qibla" -> 0.25f to 0.81f
@@ -478,12 +481,14 @@ data class CockpitSettings(
     val showHomeWeatherWidget: Boolean = true,
     val showHomeVehicleBadge: Boolean = true,
     val showHomeThemesShortcut: Boolean = true,
+    val showHomeSmartAdvisor: Boolean = true,
     val showHomeTripMeter: Boolean = true,
     val homeCarScale: Float = 1.04f,
     val homePrayerScale: Float = 0.88f,
     val homeWeatherScale: Float = 1.0f,
     val homeVehicleBadgeScale: Float = 1.0f,
     val homeThemesShortcutScale: Float = 1.0f,
+    val homeSmartAdvisorScale: Float = 0.90f,
     val showTileEngineTemp: Boolean = true,
     val showTileGearboxTemp: Boolean = true,
     val showTileTirePressure: Boolean = true,
@@ -542,7 +547,16 @@ data class CockpitSettings(
     val cloudLicenseUid: String = "",
     val cloudLicenseEmail: String = "",
     val lastCloudVerifiedMillis: Long = 0L,
-    val cloudLicenseStatus: String = ""
+    val cloudLicenseStatus: String = "",
+    val vehicleVin: String = "",
+    val vehicleVinMake: String = "",
+    val vehicleVinModel: String = "",
+    val vehicleVinYear: String = "",
+    val vehicleVinEngine: String = "",
+    val vehicleVinVerifiedByObd: Boolean = false,
+    val vinPromptInitialShown: Boolean = false,
+    val vinLastReminderDayKey: String = "",
+    val smartAdvisorCachedReportJson: String = ""
 )
 
 class CockpitPreferencesRepository(private val context: Context) {
@@ -597,12 +611,14 @@ class CockpitPreferencesRepository(private val context: Context) {
         val SHOW_HOME_WEATHER_WIDGET = booleanPreferencesKey("show_home_weather_widget")
         val SHOW_HOME_VEHICLE_BADGE = booleanPreferencesKey("show_home_vehicle_badge")
         val SHOW_HOME_THEMES_SHORTCUT = booleanPreferencesKey("show_home_themes_shortcut")
+        val SHOW_HOME_SMART_ADVISOR = booleanPreferencesKey("show_home_smart_advisor")
         val SHOW_HOME_TRIP_METER = booleanPreferencesKey("show_home_trip_meter")
         val HOME_CAR_SCALE = floatPreferencesKey("home_car_scale")
         val HOME_PRAYER_SCALE = floatPreferencesKey("home_prayer_scale")
         val HOME_WEATHER_SCALE = floatPreferencesKey("home_weather_scale")
         val HOME_VEHICLE_BADGE_SCALE = floatPreferencesKey("home_vehicle_badge_scale")
         val HOME_THEMES_SHORTCUT_SCALE = floatPreferencesKey("home_themes_shortcut_scale")
+        val HOME_SMART_ADVISOR_SCALE = floatPreferencesKey("home_smart_advisor_scale")
         val POS_CAR_X = floatPreferencesKey("pos_car_x")
         val POS_CAR_Y = floatPreferencesKey("pos_car_y")
         val POS_SPEED_X = floatPreferencesKey("pos_speed_x")
@@ -615,6 +631,8 @@ class CockpitPreferencesRepository(private val context: Context) {
         val POS_VEHICLE_BADGE_Y = floatPreferencesKey("pos_vehicle_badge_y")
         val POS_THEMES_4K_X = floatPreferencesKey("pos_themes_4k_x")
         val POS_THEMES_4K_Y = floatPreferencesKey("pos_themes_4k_y")
+        val POS_SMART_ADVISOR_X = floatPreferencesKey("pos_smart_advisor_x")
+        val POS_SMART_ADVISOR_Y = floatPreferencesKey("pos_smart_advisor_y")
         val SHOW_TILE_ENGINE_TEMP = booleanPreferencesKey("show_tile_engine_temp")
         val SHOW_TILE_GEARBOX_TEMP = booleanPreferencesKey("show_tile_gearbox_temp")
         val SHOW_TILE_TIRE_PRESSURE = booleanPreferencesKey("show_tile_tire_pressure")
@@ -674,6 +692,15 @@ class CockpitPreferencesRepository(private val context: Context) {
         val CLOUD_LICENSE_EMAIL = stringPreferencesKey("cloud_license_email")
         val LAST_CLOUD_VERIFIED_MILLIS = longPreferencesKey("last_cloud_verified_millis")
         val CLOUD_LICENSE_STATUS = stringPreferencesKey("cloud_license_status")
+        val VEHICLE_VIN = stringPreferencesKey("vehicle_vin")
+        val VEHICLE_VIN_MAKE = stringPreferencesKey("vehicle_vin_make")
+        val VEHICLE_VIN_MODEL = stringPreferencesKey("vehicle_vin_model")
+        val VEHICLE_VIN_YEAR = stringPreferencesKey("vehicle_vin_year")
+        val VEHICLE_VIN_ENGINE = stringPreferencesKey("vehicle_vin_engine")
+        val VEHICLE_VIN_VERIFIED_OBD = booleanPreferencesKey("vehicle_vin_verified_obd")
+        val VIN_PROMPT_INITIAL_SHOWN = booleanPreferencesKey("vin_prompt_initial_shown")
+        val VIN_LAST_REMINDER_DAY_KEY = stringPreferencesKey("vin_last_reminder_day_key")
+        val SMART_ADVISOR_CACHED_REPORT_JSON = stringPreferencesKey("smart_advisor_cached_report_json")
     }
 
     val settingsFlow: Flow<CockpitSettings> = context.cockpitDataStore.data
@@ -768,6 +795,11 @@ class CockpitPreferencesRepository(private val context: Context) {
             if (thX != null && thY != null) {
                 put("themes_4k", clampFreeWidgetOffsetFrac(thX) to clampFreeWidgetOffsetFrac(thY))
             }
+            val saX = prefs[Keys.POS_SMART_ADVISOR_X]
+            val saY = prefs[Keys.POS_SMART_ADVISOR_Y]
+            if (saX != null && saY != null) {
+                put("smart_advisor", clampFreeWidgetOffsetFrac(saX) to clampFreeWidgetOffsetFrac(saY))
+            }
         }
 
         CockpitSettings(
@@ -826,12 +858,14 @@ class CockpitPreferencesRepository(private val context: Context) {
             showHomeWeatherWidget = prefs[Keys.SHOW_HOME_WEATHER_WIDGET] ?: true,
             showHomeVehicleBadge = prefs[Keys.SHOW_HOME_VEHICLE_BADGE] ?: true,
             showHomeThemesShortcut = prefs[Keys.SHOW_HOME_THEMES_SHORTCUT] ?: true,
+            showHomeSmartAdvisor = prefs[Keys.SHOW_HOME_SMART_ADVISOR] ?: true,
             showHomeTripMeter = prefs[Keys.SHOW_HOME_TRIP_METER] ?: true,
             homeCarScale = clampMiddleWidgetScale(prefs[Keys.HOME_CAR_SCALE] ?: 1.04f, "vehicle_hero"),
             homePrayerScale = clampMiddleWidgetScale(prefs[Keys.HOME_PRAYER_SCALE] ?: 0.88f, "prayer_qibla"),
             homeWeatherScale = clampMiddleWidgetScale(prefs[Keys.HOME_WEATHER_SCALE] ?: 1.0f, "weather_widget"),
             homeVehicleBadgeScale = clampMiddleWidgetScale(prefs[Keys.HOME_VEHICLE_BADGE_SCALE] ?: 1.0f, "vehicle_badge"),
             homeThemesShortcutScale = clampMiddleWidgetScale(prefs[Keys.HOME_THEMES_SHORTCUT_SCALE] ?: 1.0f, "themes_4k"),
+            homeSmartAdvisorScale = clampMiddleWidgetScale(prefs[Keys.HOME_SMART_ADVISOR_SCALE] ?: 0.90f, "smart_advisor"),
             showTileEngineTemp = prefs[Keys.SHOW_TILE_ENGINE_TEMP] ?: true,
             showTileGearboxTemp = prefs[Keys.SHOW_TILE_GEARBOX_TEMP] ?: true,
             showTileTirePressure = prefs[Keys.SHOW_TILE_TIRE_PRESSURE] ?: true,
@@ -904,7 +938,16 @@ class CockpitPreferencesRepository(private val context: Context) {
             cloudLicenseUid = prefs[Keys.CLOUD_LICENSE_UID].orEmpty().trim().take(128),
             cloudLicenseEmail = prefs[Keys.CLOUD_LICENSE_EMAIL].orEmpty().trim().take(160),
             lastCloudVerifiedMillis = (prefs[Keys.LAST_CLOUD_VERIFIED_MILLIS] ?: 0L).coerceAtLeast(0L),
-            cloudLicenseStatus = prefs[Keys.CLOUD_LICENSE_STATUS].orEmpty().trim().take(32)
+            cloudLicenseStatus = prefs[Keys.CLOUD_LICENSE_STATUS].orEmpty().trim().take(32),
+            vehicleVin = prefs[Keys.VEHICLE_VIN].orEmpty().trim().take(17),
+            vehicleVinMake = prefs[Keys.VEHICLE_VIN_MAKE].orEmpty().trim().take(64),
+            vehicleVinModel = prefs[Keys.VEHICLE_VIN_MODEL].orEmpty().trim().take(64),
+            vehicleVinYear = prefs[Keys.VEHICLE_VIN_YEAR].orEmpty().trim().take(8),
+            vehicleVinEngine = prefs[Keys.VEHICLE_VIN_ENGINE].orEmpty().trim().take(64),
+            vehicleVinVerifiedByObd = prefs[Keys.VEHICLE_VIN_VERIFIED_OBD] ?: false,
+            vinPromptInitialShown = prefs[Keys.VIN_PROMPT_INITIAL_SHOWN] ?: false,
+            vinLastReminderDayKey = prefs[Keys.VIN_LAST_REMINDER_DAY_KEY].orEmpty().trim().take(16),
+            smartAdvisorCachedReportJson = prefs[Keys.SMART_ADVISOR_CACHED_REPORT_JSON].orEmpty().take(32_768)
         )
     }
 
@@ -1159,6 +1202,7 @@ class CockpitPreferencesRepository(private val context: Context) {
             "weather_widget" -> updatePrefs { it[Keys.HOME_WEATHER_SCALE] = clampMiddleWidgetScale(scale, "weather_widget") }
             "vehicle_badge" -> updatePrefs { it[Keys.HOME_VEHICLE_BADGE_SCALE] = clampMiddleWidgetScale(scale, "vehicle_badge") }
             "themes_4k" -> updatePrefs { it[Keys.HOME_THEMES_SHORTCUT_SCALE] = clampMiddleWidgetScale(scale, "themes_4k") }
+            "smart_advisor" -> updatePrefs { it[Keys.HOME_SMART_ADVISOR_SCALE] = clampMiddleWidgetScale(scale, "smart_advisor") }
         }
     }
 
@@ -1191,9 +1235,49 @@ class CockpitPreferencesRepository(private val context: Context) {
                     prefs[Keys.POS_THEMES_4K_X] = sx
                     prefs[Keys.POS_THEMES_4K_Y] = sy
                 }
+                "smart_advisor" -> {
+                    prefs[Keys.POS_SMART_ADVISOR_X] = sx
+                    prefs[Keys.POS_SMART_ADVISOR_Y] = sy
+                }
             }
             val current = prefs[Keys.HOME_MIDDLE_WIDGETS_ORDER]?.split(",") ?: DEFAULT_HOME_MIDDLE_WIDGETS_ORDER
             prefs[Keys.HOME_MIDDLE_WIDGETS_ORDER] = bringKeyToEnd(current, DEFAULT_HOME_MIDDLE_WIDGETS_ORDER, widgetKey).joinToString(",")
+        }
+    }
+
+    suspend fun resetMiddleWidgetPosition(widgetKey: String) {
+        updatePrefs { prefs ->
+            when (widgetKey) {
+                "vehicle_hero" -> {
+                    prefs.remove(Keys.POS_CAR_X)
+                    prefs.remove(Keys.POS_CAR_Y)
+                }
+                "speedometer" -> {
+                    prefs.remove(Keys.POS_SPEED_X)
+                    prefs.remove(Keys.POS_SPEED_Y)
+                }
+                "prayer_qibla" -> {
+                    prefs.remove(Keys.POS_PRAYER_X)
+                    prefs.remove(Keys.POS_PRAYER_Y)
+                }
+                "weather_widget" -> {
+                    prefs.remove(Keys.POS_WEATHER_X)
+                    prefs.remove(Keys.POS_WEATHER_Y)
+                }
+                "vehicle_badge" -> {
+                    prefs.remove(Keys.POS_VEHICLE_BADGE_X)
+                    prefs.remove(Keys.POS_VEHICLE_BADGE_Y)
+                }
+                "themes_4k" -> {
+                    prefs.remove(Keys.POS_THEMES_4K_X)
+                    prefs.remove(Keys.POS_THEMES_4K_Y)
+                }
+                "smart_advisor" -> {
+                    prefs.remove(Keys.POS_SMART_ADVISOR_X)
+                    prefs.remove(Keys.POS_SMART_ADVISOR_Y)
+                    prefs[Keys.HOME_SMART_ADVISOR_SCALE] = 0.90f
+                }
+            }
         }
     }
 
@@ -1213,6 +1297,7 @@ class CockpitPreferencesRepository(private val context: Context) {
                 "weather_widget" -> prefs[Keys.SHOW_HOME_WEATHER_WIDGET] = visible
                 "vehicle_badge" -> prefs[Keys.SHOW_HOME_VEHICLE_BADGE] = visible
                 "themes_4k" -> prefs[Keys.SHOW_HOME_THEMES_SHORTCUT] = visible
+                "smart_advisor" -> prefs[Keys.SHOW_HOME_SMART_ADVISOR] = visible
                 "trip_meter" -> prefs[Keys.SHOW_HOME_TRIP_METER] = visible
                 "tile_engine_temp" -> prefs[Keys.SHOW_TILE_ENGINE_TEMP] = visible
                 "tile_gearbox_temp" -> prefs[Keys.SHOW_TILE_GEARBOX_TEMP] = visible
@@ -1255,18 +1340,22 @@ class CockpitPreferencesRepository(private val context: Context) {
             prefs.remove(Keys.POS_VEHICLE_BADGE_Y)
             prefs.remove(Keys.POS_THEMES_4K_X)
             prefs.remove(Keys.POS_THEMES_4K_Y)
+            prefs.remove(Keys.POS_SMART_ADVISOR_X)
+            prefs.remove(Keys.POS_SMART_ADVISOR_Y)
             prefs[Keys.SHOW_HOME_VEHICLE_HERO] = true
             prefs[Keys.SHOW_HOME_SPEEDOMETER] = true
             prefs[Keys.SHOW_HOME_PRAYER_WIDGET] = true
             prefs[Keys.SHOW_HOME_WEATHER_WIDGET] = true
             prefs[Keys.SHOW_HOME_VEHICLE_BADGE] = true
             prefs[Keys.SHOW_HOME_THEMES_SHORTCUT] = true
+            prefs[Keys.SHOW_HOME_SMART_ADVISOR] = true
             prefs[Keys.SHOW_HOME_TRIP_METER] = true
             prefs[Keys.HOME_CAR_SCALE] = 1.04f
             prefs[Keys.HOME_PRAYER_SCALE] = 0.88f
             prefs[Keys.HOME_WEATHER_SCALE] = 1.0f
             prefs[Keys.HOME_VEHICLE_BADGE_SCALE] = 1.0f
             prefs[Keys.HOME_THEMES_SHORTCUT_SCALE] = 1.0f
+            prefs[Keys.HOME_SMART_ADVISOR_SCALE] = 0.90f
             prefs[Keys.SPEEDOMETER_CUSTOM_SCALE] = 1.18f
             prefs[Keys.SHOW_TILE_ENGINE_TEMP] = true
             prefs[Keys.SHOW_TILE_GEARBOX_TEMP] = true
@@ -1820,6 +1909,46 @@ class CockpitPreferencesRepository(private val context: Context) {
             it.remove(Keys.ACTIVATED_DEVICE_ID)
             it.remove(Keys.ACTIVATION_PROOF_DIGEST)
             it.remove(Keys.ACTIVATION_CERT_DIGEST)
+        }
+    }
+
+    suspend fun saveVehicleVinProfile(
+        vin: String,
+        make: String,
+        model: String,
+        year: String,
+        engine: String,
+        verifiedByObd: Boolean,
+        todayKey: String
+    ) {
+        updatePrefs {
+            it[Keys.VEHICLE_VIN] = vin.trim().uppercase().take(17)
+            it[Keys.VEHICLE_VIN_MAKE] = make.trim().take(64)
+            it[Keys.VEHICLE_VIN_MODEL] = model.trim().take(64)
+            it[Keys.VEHICLE_VIN_YEAR] = year.trim().take(8)
+            it[Keys.VEHICLE_VIN_ENGINE] = engine.trim().take(64)
+            it[Keys.VEHICLE_VIN_VERIFIED_OBD] = verifiedByObd
+            it[Keys.VIN_PROMPT_INITIAL_SHOWN] = true
+            it[Keys.VIN_LAST_REMINDER_DAY_KEY] = todayKey.trim().take(16)
+        }
+    }
+
+    suspend fun markVinInitialPromptDismissed(todayKey: String) {
+        updatePrefs {
+            it[Keys.VIN_PROMPT_INITIAL_SHOWN] = true
+            it[Keys.VIN_LAST_REMINDER_DAY_KEY] = todayKey.trim().take(16)
+        }
+    }
+
+    suspend fun markVinDailyReminderShown(todayKey: String) {
+        updatePrefs {
+            it[Keys.VIN_LAST_REMINDER_DAY_KEY] = todayKey.trim().take(16)
+        }
+    }
+
+    suspend fun saveSmartAdvisorCachedReportJson(rawJson: String) {
+        updatePrefs {
+            it[Keys.SMART_ADVISOR_CACHED_REPORT_JSON] = rawJson.take(16_000)
         }
     }
 }

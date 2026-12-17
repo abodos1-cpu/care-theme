@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -83,6 +85,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -220,6 +223,7 @@ fun HomeCockpitStage(
     onDismissUpdateBanner: () -> Unit = {},
     onNavigate: (CockpitDestination) -> Unit,
     onOpenThemes: () -> Unit = { onNavigate(CockpitDestination.CUSTOMIZE) },
+    onOpenSmartAdvisor: () -> Unit = {},
     availableStageHeightDp: Dp = 420.dp,
     availableStageWidthDp: Dp = 900.dp,
     isPostFirstFrame: Boolean = true,
@@ -240,9 +244,10 @@ fun HomeCockpitStage(
     } else {
         settings.speedometerBarColorPreset.resolveColor(middleAccent)
     }
-    val isGpsLimitActive = settings.gpsAutoSpeedLimit && telemetry.gpsRoadSpeedLimitKmh != null
-    val effectiveSpeedLimitKmh = if (isGpsLimitActive) {
-        telemetry.gpsRoadSpeedLimitKmh!!
+    val gpsRoadLimit = telemetry.gpsRoadSpeedLimitKmh
+    val isGpsLimitActive = settings.gpsAutoSpeedLimit && gpsRoadLimit != null
+    val effectiveSpeedLimitKmh = if (isGpsLimitActive && gpsRoadLimit != null) {
+        gpsRoadLimit
     } else {
         settings.speedLimitKmh
     }
@@ -261,7 +266,8 @@ fun HomeCockpitStage(
         settings.showHomePrayerWidget,
         settings.showHomeWeatherWidget,
         settings.showHomeVehicleBadge,
-        settings.showHomeThemesShortcut
+        settings.showHomeThemesShortcut,
+        settings.showHomeSmartAdvisor
     ) {
         normalizeOrderedKeys(settings.homeMiddleWidgetsOrder, DEFAULT_HOME_MIDDLE_WIDGETS_ORDER)
             .filter { key ->
@@ -272,6 +278,7 @@ fun HomeCockpitStage(
                     "weather_widget" -> settings.showHomeWeatherWidget
                     "vehicle_badge" -> settings.showHomeVehicleBadge
                     "themes_4k" -> settings.showHomeThemesShortcut
+                    "smart_advisor" -> settings.showHomeSmartAdvisor
                     else -> false
                 }
             }
@@ -291,6 +298,7 @@ fun HomeCockpitStage(
         "weather_widget" -> settings.homeWeatherScale
         "vehicle_badge" -> settings.homeVehicleBadgeScale
         "themes_4k" -> settings.homeThemesShortcutScale
+        "smart_advisor" -> settings.homeSmartAdvisorScale
         else -> 1.0f
     }
 
@@ -360,6 +368,8 @@ fun HomeCockpitStage(
                                         zOrderIndex = idx,
                                         isEditMode = isEditLayoutMode,
                                         isSelected = isEditLayoutMode && activeMiddleEditKey == key,
+                                        allowDirectDragOutsideEditMode = (key == "smart_advisor"),
+                                        onDirectTap = if (key == "smart_advisor") onOpenSmartAdvisor else null,
                                         accentColor = if (key == "vehicle_hero") accent.primary else middleAccent,
                                         canvasWidth = canvasW,
                                         canvasHeight = canvasH,
@@ -511,6 +521,17 @@ fun HomeCockpitStage(
                                                 availableHeight = slotH,
                                                 modifier = Modifier.fillMaxSize()
                                             )
+
+                                            "smart_advisor" -> SmartAdvisorShortcutWidget(
+                                                glassColor = glassColor,
+                                                hudBackgroundAlpha = hudAlpha,
+                                                hasVehicleVin = settings.vehicleVin.isNotBlank(),
+                                                middleBarScale = middleScale,
+                                                scale = liveSlotScale,
+                                                availableWidth = slotW,
+                                                availableHeight = slotH,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
                                         }
                                     }
                                 }
@@ -657,6 +678,12 @@ private fun resolveBaseSizeForMiddleWidget(
         128.dp to 40.dp
     }
 
+    "smart_advisor" -> if (isWideCanvas) {
+        118.dp to 36.dp
+    } else {
+        108.dp to 34.dp
+    }
+
     else -> 180.dp to 120.dp
 }
 
@@ -667,6 +694,8 @@ private fun FreeMiddleWidgetSlot(
     zOrderIndex: Int,
     isEditMode: Boolean,
     isSelected: Boolean,
+    allowDirectDragOutsideEditMode: Boolean = false,
+    onDirectTap: (() -> Unit)? = null,
     accentColor: Color,
     canvasWidth: Dp,
     canvasHeight: Dp,
@@ -698,6 +727,7 @@ private fun FreeMiddleWidgetSlot(
     val slotHeight = (baseHeight * liveScale).coerceAtLeast(26.dp)
     val slotWpx = with(density) { slotWidth.toPx() }
     val slotHpx = with(density) { slotHeight.toPx() }
+
     val topLeftX = (liveXFrac * canvasWpx - slotWpx / 2f).roundToInt()
     val topLeftY = (liveYFrac * canvasHpx - slotHpx / 2f).roundToInt()
 
@@ -710,48 +740,130 @@ private fun FreeMiddleWidgetSlot(
     Box(
         modifier = Modifier
             .offset { IntOffset(topLeftX, topLeftY) }
+            .minimumInteractiveComponentSize()
             .size(width = slotWidth, height = slotHeight)
             .zIndex(effectiveZ)
-            // Direct 2-finger pinch resize on screen at any time (Normal Mode & Edit Mode)
-            .pointerInput(slotKey) {
-                awaitEachGesture {
-                    var pinchActive = false
-                    do {
-                        val event = awaitPointerEvent()
-                        val pressedCount = event.changes.count { it.pressed }
-                        if (pressedCount >= 2) {
-                            val zoom = event.calculateZoom()
-                            if (abs(zoom - 1f) > 0.004f) {
-                                if (!pinchActive) {
-                                    pinchActive = true
-                                    isResizingLive = true
+            .then(
+                if (!isEditMode && allowDirectDragOutsideEditMode) {
+                    // Unified gesture: 1-finger direct drag anywhere on screen, 2-finger pinch resize, quick tap to open, long-press to enter edit mode
+                    Modifier.pointerInput(slotKey, canvasWpx, canvasHpx, onDirectTap) {
+                        val touchSlop = viewConfiguration.touchSlop
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val downTimeMs = System.currentTimeMillis()
+                            var totalDrag = Offset.Zero
+                            var dragStarted = false
+                            var pinchActive = false
+                            do {
+                                val event = awaitPointerEvent()
+                                val pressedCount = event.changes.count { it.pressed }
+                                if (pressedCount >= 2) {
+                                    val zoom = event.calculateZoom()
+                                    if (abs(zoom - 1f) > 0.004f) {
+                                        if (!pinchActive) {
+                                            pinchActive = true
+                                            isResizingLive = true
+                                            if (dragStarted) {
+                                                dragStarted = false
+                                                isDraggingPos = false
+                                            }
+                                        }
+                                        liveScale = clampMiddleWidgetScale(liveScale * zoom, slotKey)
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                } else if (!pinchActive) {
+                                    val primary = event.changes.firstOrNull { it.id == down.id }
+                                        ?: event.changes.firstOrNull()
+                                    if (primary != null && primary.pressed) {
+                                        val delta = primary.position - primary.previousPosition
+                                        totalDrag += delta
+                                        if (!dragStarted && totalDrag.getDistance() > touchSlop) {
+                                            dragStarted = true
+                                            isDraggingPos = true
+                                            onSelectActive()
+                                        }
+                                        if (dragStarted) {
+                                            primary.consume()
+                                            liveXFrac = clampFreeWidgetOffsetFrac(liveXFrac + delta.x / canvasWpx)
+                                            liveYFrac = clampFreeWidgetOffsetFrac(liveYFrac + delta.y / canvasHpx)
+                                        }
+                                    }
                                 }
-                                liveScale = clampMiddleWidgetScale(liveScale * zoom, slotKey)
-                                event.changes.forEach { it.consume() }
+                            } while (event.changes.any { it.pressed })
+
+                            when {
+                                pinchActive -> {
+                                    isResizingLive = false
+                                    onCommitScale(liveScale)
+                                }
+                                dragStarted -> {
+                                    isDraggingPos = false
+                                    onCommitPosition(liveXFrac, liveYFrac)
+                                }
+                                else -> {
+                                    val heldMs = System.currentTimeMillis() - downTimeMs
+                                    if (heldMs >= 520L) {
+                                        onEnterEditMode()
+                                    } else {
+                                        onDirectTap?.invoke()
+                                    }
+                                }
                             }
                         }
-                    } while (event.changes.any { it.pressed })
-                    if (pinchActive) {
-                        isResizingLive = false
-                        onCommitScale(liveScale)
                     }
-                }
-            }
-            .then(
-                if (!isEditMode) {
-                    Modifier.combinedClickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                        onLongClick = onEnterEditMode
-                    )
                 } else {
+                    // Direct 2-finger pinch resize on screen at any time (Normal Mode & Edit Mode)
                     Modifier
+                        .pointerInput(slotKey) {
+                            awaitEachGesture {
+                                var pinchActive = false
+                                do {
+                                    val event = awaitPointerEvent()
+                                    val pressedCount = event.changes.count { it.pressed }
+                                    if (pressedCount >= 2) {
+                                        val zoom = event.calculateZoom()
+                                        if (abs(zoom - 1f) > 0.004f) {
+                                            if (!pinchActive) {
+                                                pinchActive = true
+                                                isResizingLive = true
+                                            }
+                                            liveScale = clampMiddleWidgetScale(liveScale * zoom, slotKey)
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    }
+                                } while (event.changes.any { it.pressed })
+                                if (pinchActive) {
+                                    isResizingLive = false
+                                    onCommitScale(liveScale)
+                                }
+                            }
+                        }
+                        .then(
+                            if (!isEditMode) {
+                                Modifier.combinedClickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {},
+                                    onLongClick = onEnterEditMode
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
                 }
             )
     ) {
         content(liveScale, slotWidth, slotHeight) { newPreviewScale ->
             liveScale = clampMiddleWidgetScale(newPreviewScale, slotKey)
+        }
+
+        if (!isEditMode && isDraggingPos && allowDirectDragOutsideEditMode) {
+            Surface(
+                modifier = Modifier.matchParentSize(),
+                color = accentColor.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.8.dp, accentColor)
+            ) {}
         }
 
         if (isEditMode) {
@@ -1201,6 +1313,7 @@ private fun HomeEditModeBar(
     val hiddenWidgets = buildList {
         if (!s.showHomeVehicleBadge) add("vehicle_badge" to "اسم السيارة")
         if (!s.showHomeThemesShortcut) add("themes_4k" to "الثيمات 4K")
+        if (!s.showHomeSmartAdvisor) add("smart_advisor" to "المستشار الذكي")
         if (!s.showHomeVehicleHero) add("vehicle_hero" to "السيارة")
         if (!s.showHomeSpeedometer) add("speedometer" to "عداد السرعة")
         if (!s.showHomePrayerWidget) add("prayer_qibla" to "مواقيت الصلاة")
@@ -1215,6 +1328,7 @@ private fun HomeEditModeBar(
     val middleLabels = mapOf(
         "vehicle_badge" to Pair("اسم السيارة", Icons.Rounded.Edit),
         "themes_4k" to Pair("الثيمات 4K", Icons.Rounded.Wallpaper),
+        "smart_advisor" to Pair("المستشار", Icons.Rounded.AutoAwesome),
         "vehicle_hero" to Pair("السيارة", Icons.Rounded.DirectionsCar),
         "speedometer" to Pair("السرعة", Icons.Rounded.Speed),
         "prayer_qibla" to Pair("الصلاة", Icons.Rounded.Mosque),
@@ -1226,6 +1340,7 @@ private fun HomeEditModeBar(
     fun currentScaleFor(key: String): Float = when (key) {
         "vehicle_badge" -> s.homeVehicleBadgeScale
         "themes_4k" -> s.homeThemesShortcutScale
+        "smart_advisor" -> s.homeSmartAdvisorScale
         "vehicle_hero" -> s.homeCarScale
         "speedometer" -> s.speedometerCustomScale
         "prayer_qibla" -> s.homePrayerScale
@@ -1756,6 +1871,97 @@ private fun ThemesShortcutWidget(
     }
 }
 
+@Composable
+private fun SmartAdvisorShortcutWidget(
+    glassColor: Color,
+    hudBackgroundAlpha: Float,
+    hasVehicleVin: Boolean,
+    middleBarScale: Float = 1.0f,
+    scale: Float = 0.90f,
+    availableWidth: Dp = 118.dp,
+    availableHeight: Dp = 36.dp,
+    modifier: Modifier = Modifier
+) {
+    val accent = LocalCockpitAccent.current
+    val middleAccent = accent.middleIconColor
+    val uiStyle = LocalCockpitUiStyle.current
+    val cardShape = uiStyle.cardShape(compact = true)
+    val sScale = clampMiddleWidgetScale(scale, "smart_advisor")
+    val mScale = middleBarScale.coerceIn(0.80f, 1.30f)
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+                .clip(cardShape)
+                .testTag("home_smart_advisor_widget")
+        ) {
+            val fitScale = minOf(availableWidth.value / 118f, availableHeight.value / 36f).coerceIn(0.36f, 2.85f)
+            val eff = maxOf(fitScale, sScale * mScale * 0.82f).coerceIn(0.38f, 2.85f)
+            val hPad = (7f * eff).dp.coerceIn(3.dp, 22.dp)
+            val vPad = (4f * eff).dp.coerceIn(2.dp, 14.dp)
+            val iconSize = (15f * eff).dp.coerceIn(9.dp, 40.dp)
+            val badgeSize = (20f * eff).dp.coerceIn(13.dp, 50.dp)
+            val fontSize = (10.5f * eff).coerceIn(6.5f, 28f).sp
+            val dotSize = (6f * eff).dp.coerceIn(4.dp, 12.dp)
+
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = glassColor.copy(alpha = (hudBackgroundAlpha * 0.88f + 0.16f).coerceIn(0.28f, 0.88f)),
+                shape = cardShape,
+                border = BorderStroke(
+                    width = (uiStyle.borderWidthDp * eff.coerceIn(0.6f, 1.8f)).dp,
+                    color = middleAccent.copy(alpha = 0.62f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .themeSurfaceDecorator(
+                            mode = uiStyle.surfaceDecoratorMode,
+                            highlightColor = middleAccent,
+                            isActive = false
+                        )
+                        .padding(horizontal = hPad, vertical = vPad),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Box {
+                        ThemeDecoratedIcon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "المستشار الذكي — اسحب لتغيير المكان أو اضغط للفتح",
+                            tint = middleAccent,
+                            badgeMode = uiStyle.iconBadgeMode,
+                            iconSize = iconSize,
+                            containerSize = badgeSize
+                        )
+                        if (!hasVehicleVin) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(dotSize)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFF59E0B))
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width((4f * eff).dp.coerceIn(2.dp, 10.dp)))
+                    Text(
+                        text = "المستشار الذكي",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = fontSize
+                        ),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WeatherMiddleWidget(
@@ -2138,7 +2344,7 @@ private fun WeatherStyledGlyph(
 
         WeatherIconStyle.MOTORSPORT_RADAR -> {
             val radarTransition = rememberInfiniteTransition(label = "weather_radar_ring")
-            val sweepDeg by radarTransition.animateFloat(
+            val sweepDegState = radarTransition.animateFloat(
                 initialValue = 0f,
                 targetValue = 360f,
                 animationSpec = infiniteRepeatable(
@@ -2159,7 +2365,7 @@ private fun WeatherStyledGlyph(
                     )
                     drawArc(
                         color = weatherAccent,
-                        startAngle = sweepDeg,
+                        startAngle = sweepDegState.value,
                         sweepAngle = 72f,
                         useCenter = false,
                         topLeft = Offset(center.x - rad, center.y - rad),
@@ -2211,42 +2417,46 @@ private fun LargeDynamicWeatherCanvas(
         rememberInfiniteTransition(label = "hero_weather_fx")
     } else null
 
-    val spinDeg = if (needsSunSpin && transition != null) {
+    val spinDegState = if (needsSunSpin && transition != null) {
         transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(tween(16000, easing = LinearEasing)),
             label = "weather_sun_spin"
-        ).value
-    } else 0f
-    val cloudDrift = if (needsCloudDrift && transition != null) {
+        )
+    } else null
+    val cloudDriftState = if (needsCloudDrift && transition != null) {
         transition.animateFloat(
             initialValue = -4f,
             targetValue = 4f,
             animationSpec = infiniteRepeatable(tween(3200), repeatMode = RepeatMode.Reverse),
             label = "weather_cloud_drift"
-        ).value
-    } else 0f
-    val particlePhase = if (needsParticles && transition != null) {
+        )
+    } else null
+    val particlePhaseState = if (needsParticles && transition != null) {
         transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(1150, easing = LinearEasing)),
             label = "weather_particles"
-        ).value
-    } else 0f
-    val windPhase = if (needsWind && transition != null) {
+        )
+    } else null
+    val windPhaseState = if (needsWind && transition != null) {
         transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(if (windSpeedKmh >= 20) 1400 else 2200, easing = LinearEasing)),
             label = "weather_wind"
-        ).value
-    } else 0f
+        )
+    } else null
     val windPath = remember { Path() }
     val boltPath = remember { Path() }
 
     Canvas(modifier = modifier) {
+        val spinDeg = spinDegState?.value ?: 0f
+        val cloudDrift = cloudDriftState?.value ?: 0f
+        val particlePhase = particlePhaseState?.value ?: 0f
+        val windPhase = windPhaseState?.value ?: 0f
         val w = size.width
         val h = size.height
         val cx = w * 0.48f
@@ -2518,18 +2728,20 @@ private fun SpeedAndStreetAlertOverlay(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (tirePressureAlertActive) {
                     val pulseTransition = rememberInfiniteTransition(label = "tire_alert_pulse")
-                    val pulseAlpha by pulseTransition.animateFloat(
+                    val pulseAlphaState = pulseTransition.animateFloat(
                         initialValue = 0.72f,
                         targetValue = 0.98f,
                         animationSpec = infiniteRepeatable(tween(480), repeatMode = RepeatMode.Reverse),
                         label = "tire_pulse_alpha"
                     )
                     Surface(
-                        color = StatusCritical.copy(alpha = pulseAlpha),
+                        color = StatusCritical,
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.8.dp, Color.White),
                         shadowElevation = 10.dp,
-                        modifier = Modifier.testTag("tire_pressure_warning_banner")
+                        modifier = Modifier
+                            .graphicsLayer { alpha = pulseAlphaState.value }
+                            .testTag("tire_pressure_warning_banner")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -2672,7 +2884,7 @@ private fun SpeedAndStreetAlertOverlay(
                 when {
                     isOverSpeedLimit -> {
                         val pulseTransition = rememberInfiniteTransition(label = "overspeed_pulse")
-                        val pulseAlpha by pulseTransition.animateFloat(
+                        val pulseAlphaState = pulseTransition.animateFloat(
                             initialValue = 0.52f,
                             targetValue = 0.96f,
                             animationSpec = infiniteRepeatable(
@@ -2682,11 +2894,13 @@ private fun SpeedAndStreetAlertOverlay(
                             label = "pulse_alpha"
                         )
                         Surface(
-                            color = StatusCritical.copy(alpha = pulseAlpha),
+                            color = StatusCritical,
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.85f)),
                             shadowElevation = 8.dp,
-                            modifier = Modifier.testTag("overspeed_warning_banner")
+                            modifier = Modifier
+                                .graphicsLayer { alpha = pulseAlphaState.value }
+                                .testTag("overspeed_warning_banner")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),

@@ -267,6 +267,7 @@ class CloudLicenseViewModel(
                         statusBannerAr = statusMsg
                     )
                 } else {
+                    val unlockedCooldownDays = CloudLicenseRules.remainingTransferCooldownDays(license, nowMillis)
                     CloudGateUiState(
                         mode = CloudGateMode.UNLOCKED,
                         userId = currentUserId,
@@ -274,8 +275,8 @@ class CloudLicenseViewModel(
                         isEmailVerified = isEmailVerified,
                         isOwnerAdmin = isOwnerAdmin,
                         license = license,
-                        remainingCooldownDays = CloudLicenseRules.remainingTransferCooldownDays(license, nowMillis),
-                        canTransferNow = CloudLicenseRules.remainingTransferCooldownDays(license, nowMillis) <= 0L,
+                        remainingCooldownDays = unlockedCooldownDays,
+                        canTransferNow = unlockedCooldownDays <= 0L,
                         offlineGraceRemainingDays = OFFLINE_GRACE_DAYS,
                         isBusy = busy,
                         errorMessageAr = errorMsg,

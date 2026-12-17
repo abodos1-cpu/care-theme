@@ -181,7 +181,7 @@ fun CloudAuthSignInGate(
                     text = if (!hasValidSignature) {
                         "تم إيقاف هذه النسخة لعدم مطابقة التوقيع الرقمي الأصلي."
                     } else {
-                        "سجّل الدخول بحساب Google ثم أدخل كود التفعيل لربط البرنامج بهذه الشاشة فقط، مع إمكانية نقله تلقائياً عند تغيير الشاشة كل $TRANSFER_COOLDOWN_DAYS يوماً."
+                        "سجّل الدخول بحساب Google وأدخل كود التفعيل؛ هذا التطبيق مخصّص لهذه الشاشة فقط ولا يمكن مشاركته أو تشغيله على أي شاشة أخرى."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = textColors.secondary,

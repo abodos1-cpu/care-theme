@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -26,6 +28,11 @@ import kotlin.math.sin
 
 @DrawableRes
 fun CockpitBackgroundScene.drawableResOrNull(): Int? = when (this) {
+    CockpitBackgroundScene.RIYADH_TOWERS -> R.drawable.img_riyadh_towers_1797494431577
+    CockpitBackgroundScene.ALULA_ELEPHANT -> R.drawable.img_alula_elephant_1797494430582
+    CockpitBackgroundScene.DUBAI_KHALIFA -> R.drawable.img_dubai_khalifa_1797494432613
+    CockpitBackgroundScene.ISTANBUL_BOSPHORUS -> R.drawable.img_istanbul_bosphorus_1797494434871
+    CockpitBackgroundScene.PARIS_EIFFEL -> R.drawable.img_paris_eiffel_1797494433501
     CockpitBackgroundScene.SANDS -> R.drawable.bg_theme_sands
     CockpitBackgroundScene.DESERT -> R.drawable.bg_theme_desert
     CockpitBackgroundScene.VELVET_DUNES -> R.drawable.img_theme_velvet_dunes_1796527333463
@@ -57,6 +64,7 @@ fun ScenicBackgroundCanvas(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .clipToBounds()
             .background(
                 Brush.verticalGradient(
                     colors = listOf(scene.skyTop, scene.skyBottom, scene.terrainDark)
@@ -80,11 +88,17 @@ fun ScenicBackgroundCanvas(
                         }
                         .build()
                 }
+                val edgeFillScale = if (scene == CockpitBackgroundScene.ALULA_ELEPHANT) 1.19f else 1f
                 AsyncImage(
                     model = imageRequest,
                     contentDescription = scene.titleAr,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = edgeFillScale
+                            scaleY = edgeFillScale
+                        }
                 )
             }
         } else {

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DashboardCustomize
@@ -404,7 +405,7 @@ fun CockpitLayoutEditorContent(
                     val isVisible = route in settings.visibleDockTabs
                     val tabColor = if (meta != null) settings.tabColors.colorForRoute(route) else accent.primary
                     val visibleIndex = settings.visibleDockTabs.indexOf(route)
-                    val displayTitle = meta?.titleAr ?: shortcutPkg!!.substringAfterLast('.')
+                    val displayTitle = meta?.titleAr ?: shortcutPkg?.substringAfterLast('.') ?: route
                     val subtitleText = if (meta != null) "اضغط للفتح السريع" else "اختصار تطبيق: $shortcutPkg"
 
                     Surface(
@@ -501,6 +502,7 @@ fun CockpitLayoutEditorContent(
                 val middleMeta = mapOf(
                     "vehicle_badge" to Triple("أيقونة اسم السيارة (هافال H9)", Icons.Rounded.Edit, settings.showHomeVehicleBadge),
                     "themes_4k" to Triple("أيقونة الثيمات 4K", Icons.Rounded.Wallpaper, settings.showHomeThemesShortcut),
+                    "smart_advisor" to Triple("أيقونة المستشار الذكي", Icons.Rounded.AutoAwesome, settings.showHomeSmartAdvisor),
                     "speedometer" to Triple("عداد السرعة وحد الطريق", Icons.Rounded.Speed, settings.showHomeSpeedometer),
                     "prayer_qibla" to Triple("الصلاة القادمة واتجاه القبلة", Icons.Rounded.Mosque, settings.showHomePrayerWidget),
                     "weather_widget" to Triple("الطقس ودرجة الحرارة", Icons.Rounded.WbSunny, settings.showHomeWeatherWidget),

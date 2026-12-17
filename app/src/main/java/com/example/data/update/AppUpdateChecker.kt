@@ -8,6 +8,7 @@ import com.example.BuildConfig
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -15,7 +16,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
 import okhttp3.ConnectionSpec
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -106,10 +109,64 @@ object AppUpdateChecker {
             .build()
     }
 
+    private const val MAX_SAFE_REDIRECTS = 5
+
+    internal fun isAllowedDownloadRedirectHost(host: String): Boolean {
+        val normalized = host.trim().lowercase()
+        if (normalized.isEmpty()) return false
+        return normalized == "github.com" ||
+            normalized == "api.github.com" ||
+            normalized == "codeload.github.com" ||
+            normalized == "objects.githubusercontent.com" ||
+            normalized == "release-assets.githubusercontent.com" ||
+            normalized == "github-releases.githubusercontent.com" ||
+            (normalized.endsWith(".githubusercontent.com") && normalized.length > ".githubusercontent.com".length)
+    }
+
+    internal fun isAllowedDownloadRedirectUrl(url: HttpUrl): Boolean {
+        if (url.scheme != "https") return false
+        if (url.encodedUsername.isNotEmpty() || url.encodedPassword.isNotEmpty()) return false
+        return isAllowedDownloadRedirectHost(url.host)
+    }
+
+    private val validatedRedirectInterceptor = Interceptor { chain ->
+        var currentRequest = chain.request()
+        if (!isAllowedDownloadRedirectUrl(currentRequest.url)) {
+            throw IOException("Blocked download request to untrusted host")
+        }
+        var response = chain.proceed(currentRequest)
+        var redirectCount = 0
+        while (response.isRedirect) {
+            if (redirectCount >= MAX_SAFE_REDIRECTS) {
+                response.close()
+                throw IOException("Too many redirects during update download")
+            }
+            val location = response.header("Location")
+            if (location.isNullOrBlank()) {
+                return@Interceptor response
+            }
+            val nextUrl = currentRequest.url.resolve(location)
+            if (nextUrl == null || !isAllowedDownloadRedirectUrl(nextUrl)) {
+                response.close()
+                throw IOException("Blocked update redirect to untrusted destination")
+            }
+            response.close()
+            val nextReqBuilder = currentRequest.newBuilder().url(nextUrl)
+            if (!nextUrl.host.equals(currentRequest.url.host, ignoreCase = true)) {
+                nextReqBuilder.removeHeader("Authorization")
+            }
+            currentRequest = nextReqBuilder.build()
+            response = chain.proceed(currentRequest)
+            redirectCount++
+        }
+        response
+    }
+
     private val downloadClient: OkHttpClient by lazy {
         client.newBuilder()
-            .followRedirects(true)
-            .followSslRedirects(true)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .addInterceptor(validatedRedirectInterceptor)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(90, TimeUnit.SECONDS)
             .build()

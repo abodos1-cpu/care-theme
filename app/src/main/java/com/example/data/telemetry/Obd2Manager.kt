@@ -97,6 +97,7 @@ data class ObdLiveSnapshot(
     val batteryVolts: Float? = null,
     val fuelPercent: Int? = null,
     val tpmsReading: TpmsQuadReading? = null,
+    val vehicleVin: String? = null,
     val lastDataMillis: Long = 0L,
     val lastErrorAr: String? = null
 ) {
@@ -110,14 +111,30 @@ data class ObdLiveSnapshot(
 // Pure Kotlin Protocol Parsers (ELM327 / OBD-II + HAVAL H9 GWM/ZF CAN)
 // =====================================================================
 
-private val WIFI_OBD_HOST_REGEX = Regex("^[A-Za-z0-9.-]{1,64}$")
+private val WIFI_OBD_MDNS_REGEX = Regex("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.local$", RegexOption.IGNORE_CASE)
+private val WIFI_OBD_IPV4_OCTET_REGEX = Regex("^(?:0|[1-9][0-9]{0,2})$")
 
 fun isValidObdWifiHost(rawHost: String): Boolean {
     val host = rawHost.trim()
     if (host.isEmpty() || host.length > 64 || host.startsWith(".") || host.endsWith(".") || host.contains("..")) {
         return false
     }
-    return WIFI_OBD_HOST_REGEX.matches(host)
+    if (WIFI_OBD_MDNS_REGEX.matches(host)) {
+        return true
+    }
+    val parts = host.split('.')
+    if (parts.size != 4) return false
+    if (parts.any { !WIFI_OBD_IPV4_OCTET_REGEX.matches(it) }) return false
+    val octets = parts.map { it.toIntOrNull() ?: return false }
+    if (octets.any { it !in 0..255 }) return false
+    val first = octets[0]
+    val second = octets[1]
+    return when {
+        first == 10 -> true
+        first == 192 && second == 168 -> true
+        first == 172 && second in 16..31 -> true
+        else -> false
+    }
 }
 
 fun isLikelyObdDeviceName(name: String?): Boolean {
@@ -240,6 +257,70 @@ fun parseGearboxTempC(bytes: List<Int>): Int? {
         if (temp in -30..155) return temp
     }
     return null
+}
+
+/**
+ * Parses SAE OBD-II Mode 09 PID 02 (49 02 01 ...) multi-frame or single-frame ASCII VIN responses.
+ */
+fun parseObdMode09Vin(rawResponse: String): String? {
+    if (rawResponse.isBlank()) return null
+    val cleaned = rawResponse
+        .uppercase(Locale.US)
+        .replace("SEARCHING...", " ")
+        .replace("NO DATA", " ")
+        .replace("UNABLE TO CONNECT", " ")
+        .replace("CAN ERROR", " ")
+        .replace("STOPPED", " ")
+        .replace("OK", " ")
+        .replace(">", " ")
+
+    val hexBytes = mutableListOf<Int>()
+    for (rawLine in cleaned.lines()) {
+        var line = rawLine.trim()
+        if (line.isEmpty()) continue
+        // Strip ISO-TP multi-frame line prefix like "0:" "1:" "2:"
+        val colonIdx = line.indexOf(':')
+        if (colonIdx in 1..3) {
+            line = line.substring(colonIdx + 1).trim()
+        }
+        var compact = line.replace(" ", "")
+        // Skip total length line such as "014"
+        if (compact.length == 3 && compact.all { it in '0'..'9' || it in 'A'..'F' }) continue
+        // Strip 3-char CAN header if ATH1 is active (e.g., 7E8...)
+        if (compact.length >= 10 && compact.startsWith("7E")) {
+            compact = compact.drop(3)
+        }
+        val hexOnly = compact.filter { it in '0'..'9' || it in 'A'..'F' }
+        if (hexOnly.length < 2 || hexOnly.length % 2 != 0) continue
+        for (i in 0 until hexOnly.length step 2) {
+            hexOnly.substring(i, i + 2).toIntOrNull(16)?.let { hexBytes.add(it) }
+        }
+    }
+    if (hexBytes.size < 17) return null
+
+    // Find Mode 09 PID 02 header (0x49, 0x02) and skip frame counter byte (0x01)
+    var startIndex = 0
+    for (i in 0 until hexBytes.size - 2) {
+        if (hexBytes[i] == 0x49 && hexBytes[i + 1] == 0x02) {
+            startIndex = if (hexBytes.getOrNull(i + 2) in 0x00..0x05) i + 3 else i + 2
+            break
+        }
+    }
+
+    val ascii = StringBuilder()
+    for (i in startIndex until hexBytes.size) {
+        val b = hexBytes[i]
+        if (b in 0x30..0x39 || b in 0x41..0x5A) {
+            val ch = b.toChar()
+            if (ch != 'I' && ch != 'O' && ch != 'Q') {
+                ascii.append(ch)
+            }
+        }
+    }
+    val candidate = ascii.toString()
+    if (candidate.length < 17) return null
+    val vin = candidate.take(17)
+    return vin.takeIf { com.example.data.advisor.VehicleVinDecoder.isValidVinFormat(it) }
 }
 
 /**
@@ -972,6 +1053,13 @@ class Obd2Manager(
                     chipIdentifier = chipInfo,
                     lastErrorAr = null
                 )
+            }
+
+            // Read real vehicle VIN once via OBD-II Mode 09 PID 02
+            openedTransport.sendCommand("0902", 1400L)?.let { rawVinResp ->
+                parseObdMode09Vin(rawVinResp)?.let { ecuVin ->
+                    _snapshot.update { it.copy(vehicleVin = ecuVin, lastDataMillis = System.currentTimeMillis()) }
+                }
             }
 
             var cycle = 0

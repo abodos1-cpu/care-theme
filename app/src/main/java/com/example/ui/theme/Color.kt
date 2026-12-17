@@ -33,6 +33,56 @@ enum class CockpitBackgroundScene(
     val terrainDark: Color,
     val terrainMid: Color
 ) {
+    RIYADH_TOWERS(
+        id = "riyadh_towers",
+        titleAr = "الرياض • المملكة والفيصلية",
+        subtitleAr = "برج المملكة والفيصلية معاً مطلان على طريق الملك فهد بألوان مسائية هادئة",
+        skyTop = Color(0xFF060E1F),
+        skyBottom = Color(0xFF13223B),
+        horizonGlow = Color(0xFFE5B84B),
+        terrainDark = Color(0xFF090D16),
+        terrainMid = Color(0xFF1D2434)
+    ),
+    ALULA_ELEPHANT(
+        id = "alula_elephant",
+        titleAr = "العلا • صخرة الفيل",
+        subtitleAr = "صخرة الفيل بالعلا تحت سماء ليلية مرصعة بالنجوم بألوان هادئة",
+        skyTop = Color(0xFF050B18),
+        skyBottom = Color(0xFF1A2238),
+        horizonGlow = Color(0xFFD99455),
+        terrainDark = Color(0xFF0C0A09),
+        terrainMid = Color(0xFF281D15)
+    ),
+    DUBAI_KHALIFA(
+        id = "dubai_khalifa",
+        titleAr = "دبي • برج خليفة",
+        subtitleAr = "أفق دبي وبرج خليفة وانعكاسه الهادئ على البحيرة وقت المساء",
+        skyTop = Color(0xFF050D1E),
+        skyBottom = Color(0xFF12233C),
+        horizonGlow = Color(0xFF93C5FD),
+        terrainDark = Color(0xFF050A14),
+        terrainMid = Color(0xFF15253B)
+    ),
+    ISTANBUL_BOSPHORUS(
+        id = "istanbul_bosphorus",
+        titleAr = "إسطنبول • البوسفور",
+        subtitleAr = "جسر البوسفور ومآذن إسطنبول بانعكاس مسائي مريح للعين",
+        skyTop = Color(0xFF0B1524),
+        skyBottom = Color(0xFF243042),
+        horizonGlow = Color(0xFFE0A06B),
+        terrainDark = Color(0xFF0A121E),
+        terrainMid = Color(0xFF1B2B3F)
+    ),
+    PARIS_EIFFEL(
+        id = "paris_eiffel",
+        titleAr = "باريس • برج إيفل",
+        subtitleAr = "برج إيفل ونهر السين بإضاءة ذهبية مسائية هادئة",
+        skyTop = Color(0xFF051126),
+        skyBottom = Color(0xFF132747),
+        horizonGlow = Color(0xFFE8C170),
+        terrainDark = Color(0xFF060B16),
+        terrainMid = Color(0xFF12223A)
+    ),
     SANDS(
         id = "sands",
         titleAr = "الرمال",

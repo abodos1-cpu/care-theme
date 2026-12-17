@@ -17,6 +17,16 @@ enum class OperationType(val value: String) {
     WRITE("write"),
 }
 
+internal fun maskEmailForLogs(rawEmail: String?): String? {
+    val clean = rawEmail?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val atIdx = clean.indexOf('@')
+    if (atIdx <= 0) return "***"
+    val local = clean.substring(0, atIdx)
+    val domain = clean.substring(atIdx + 1)
+    val visiblePrefix = local.take(minOf(2, local.length))
+    return "$visiblePrefix***@$domain"
+}
+
 fun handleFirestoreError(exception: Throwable, operationType: OperationType, path: String?): String {
     val causes = generateSequence(exception) { it.cause }
     val rootError = causes.firstOrNull { it is FirebaseFirestoreException }
@@ -28,13 +38,13 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
     val providerInfoList = currentUser?.providerData?.map { provider ->
         JSONObject().apply {
             put("providerId", provider.providerId)
-            put("email", provider.email)
+            put("email", maskEmailForLogs(provider.email))
         }
     } ?: emptyList()
 
     val authInfoJson = JSONObject().apply {
         put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
+        put("email", maskEmailForLogs(currentUser?.email))
         put("emailVerified", currentUser?.isEmailVerified)
         put("tenantId", currentUser?.tenantId)
         put("providerInfo", JSONArray(providerInfoList))

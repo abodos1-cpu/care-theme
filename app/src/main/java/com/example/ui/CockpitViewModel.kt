@@ -296,7 +296,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
+            started = SharingStarted.Lazily,
             initialValue = HardwareActivationSnapshot()
         )
     private val licenseTickFlow = MutableStateFlow(System.currentTimeMillis())
@@ -337,8 +337,8 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     ): PrayerTimesUiState {
         val presetCity = WeatherPresets.findById(cityId)
         val useGpsCoord = (cityId == "gps" && gpsLat != null && gpsLon != null)
-        val effectiveLat = if (useGpsCoord) gpsLat!! else presetCity.lat
-        val effectiveLon = if (useGpsCoord) gpsLon!! else presetCity.lon
+        val effectiveLat = if (useGpsCoord) gpsLat else presetCity.lat
+        val effectiveLon = if (useGpsCoord) gpsLon else presetCity.lon
         val locationLabel = if (useGpsCoord) "موقعي الحالي" else presetCity.nameAr
         val targetTz = if (useGpsCoord) TimeZone.getDefault() else PrayerTimesCalculator.timeZoneForPresetCity(cityId)
         val safeMillis = if (minuteBucket > 0L) minuteBucket * 60_000L else System.currentTimeMillis()
@@ -470,6 +470,20 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         state to feedbackError
     }
 
+    val themeSettingsFlow: StateFlow<CockpitSettings> = prefsRepo.settingsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Lazily,
+            initialValue = CockpitSettings()
+        )
+
+    val appUpdateStateFlow: StateFlow<AppUpdateUiBundle> = appUpdateBundleFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Lazily,
+            initialValue = AppUpdateUiBundle()
+        )
+
     val uiState: StateFlow<CockpitUiState> = combine(
         prefsRepo.settingsFlow,
         telemetryManager.state,
@@ -560,7 +574,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
+            started = SharingStarted.Lazily,
             initialValue = CockpitUiState()
         )
 
@@ -622,6 +636,27 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.Default) {
             obd2Manager.snapshot.collect { snap ->
                 telemetryManager.applyObdSnapshot(snap)
+                val ecuVin = snap.vehicleVin
+                if (!ecuVin.isNullOrBlank() && com.example.data.advisor.VehicleVinDecoder.isValidVinFormat(ecuVin)) {
+                    val current = prefsRepo.settingsFlow.first()
+                    if (current.vehicleVin.isBlank() ||
+                        (current.vehicleVin.equals(ecuVin, ignoreCase = true) && !current.vehicleVinVerifiedByObd)
+                    ) {
+                        val decoded = com.example.data.advisor.VehicleVinDecoder.decodeWithOnlineNhtsa(
+                            rawVin = ecuVin,
+                            verifiedByObd = true
+                        )
+                        prefsRepo.saveVehicleVinProfile(
+                            vin = decoded.vin,
+                            make = decoded.make.ifBlank { current.vehicleVinMake },
+                            model = decoded.model.ifBlank { current.vehicleVinModel },
+                            year = decoded.modelYear.ifBlank { current.vehicleVinYear },
+                            engine = decoded.engineSummary.ifBlank { current.vehicleVinEngine },
+                            verifiedByObd = true,
+                            todayKey = com.example.data.advisor.VehicleVinDecoder.todayDayKey()
+                        )
+                    }
+                }
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -1049,10 +1084,12 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             val settings = prefsRepo.settingsFlow.first()
             val tel = telemetryManager.state.value
             val presetCity = WeatherPresets.findById(settings.selectedCityId)
-            val useGps = settings.selectedCityId == "gps" && tel.latitude != null && tel.longitude != null
+            val gpsLat = tel.latitude
+            val gpsLon = tel.longitude
+            val useGps = settings.selectedCityId == "gps" && gpsLat != null && gpsLon != null
 
-            val lat = if (useGps) tel.latitude!! else presetCity.lat
-            val lon = if (useGps) tel.longitude!! else presetCity.lon
+            val lat = if (useGps) gpsLat else presetCity.lat
+            val lon = if (useGps) gpsLon else presetCity.lon
             val label = if (useGps) "موقعي الحالي" else presetCity.nameAr
 
             weatherFlow.value = WeatherUiState.Loading
@@ -1156,6 +1193,10 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 
     fun setMiddleWidgetPosition(widgetKey: String, xFrac: Float, yFrac: Float) {
         viewModelScope.launch { prefsRepo.setMiddleWidgetPosition(widgetKey, xFrac, yFrac) }
+    }
+
+    fun resetMiddleWidgetPosition(widgetKey: String) {
+        viewModelScope.launch { prefsRepo.resetMiddleWidgetPosition(widgetKey) }
     }
 
     fun bringMiddleWidgetToFront(widgetKey: String) {
@@ -1987,6 +2028,49 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             prefsRepo.clearDeviceActivationBinding()
             licenseFeedbackErrorFlow.value = ""
+        }
+    }
+
+    fun saveVehicleVinProfile(
+        vin: String,
+        make: String,
+        model: String,
+        year: String,
+        engine: String,
+        verifiedByObd: Boolean
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            prefsRepo.saveVehicleVinProfile(
+                vin = vin,
+                make = make,
+                model = model,
+                year = year,
+                engine = engine,
+                verifiedByObd = verifiedByObd,
+                todayKey = com.example.data.advisor.VehicleVinDecoder.todayDayKey()
+            )
+        }
+    }
+
+    fun markVinInitialPromptDismissed() {
+        viewModelScope.launch(Dispatchers.IO) {
+            prefsRepo.markVinInitialPromptDismissed(
+                todayKey = com.example.data.advisor.VehicleVinDecoder.todayDayKey()
+            )
+        }
+    }
+
+    fun markVinDailyReminderShown() {
+        viewModelScope.launch(Dispatchers.IO) {
+            prefsRepo.markVinDailyReminderShown(
+                todayKey = com.example.data.advisor.VehicleVinDecoder.todayDayKey()
+            )
+        }
+    }
+
+    fun saveSmartAdvisorCachedReportJson(rawJson: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            prefsRepo.saveSmartAdvisorCachedReportJson(rawJson)
         }
     }
 

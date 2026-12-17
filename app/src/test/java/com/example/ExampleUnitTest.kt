@@ -71,6 +71,9 @@ import com.example.data.telemetry.parseFuelLevelPercent
 import com.example.data.telemetry.parseGearboxTempC
 import com.example.data.telemetry.parseOsmMaxSpeedKmh
 import com.example.data.telemetry.parseTpmsQuadFrame
+import com.example.data.advisor.SmartVehicleSpecsReport
+import com.example.data.advisor.VehicleVinDecoder
+import com.example.data.telemetry.parseObdMode09Vin
 import com.example.data.telemetry.parseVehicleSpeedKmh
 import com.example.data.telemetry.resolveEffectiveOsmSpeedLimit
 import android.content.pm.PackageInstaller
@@ -459,7 +462,12 @@ class ExampleUnitTest {
         assertEquals(SpeedometerStyle.TRACK_TACH_RS, SpeedometerStyle.fromId("track_tach_rs"))
         assertEquals(SpeedometerStyle.HYPER_JET_HUD, SpeedometerStyle.fromId("hyper_jet_hud"))
         assertEquals(15, ReadyThemePresets.presets.size)
-        assertEquals(15, CockpitBackgroundScene.entries.size)
+        assertEquals(20, CockpitBackgroundScene.entries.size)
+        assertEquals(CockpitBackgroundScene.RIYADH_TOWERS, CockpitBackgroundScene.fromId("riyadh_towers"))
+        assertEquals(CockpitBackgroundScene.ALULA_ELEPHANT, CockpitBackgroundScene.fromId("alula_elephant"))
+        assertEquals(CockpitBackgroundScene.DUBAI_KHALIFA, CockpitBackgroundScene.fromId("dubai_khalifa"))
+        assertEquals(CockpitBackgroundScene.ISTANBUL_BOSPHORUS, CockpitBackgroundScene.fromId("istanbul_bosphorus"))
+        assertEquals(CockpitBackgroundScene.PARIS_EIFFEL, CockpitBackgroundScene.fromId("paris_eiffel"))
         assertEquals(15, ReadyThemePresets.presets.map { it.uiStylePreset }.distinct().size)
         assertEquals(15, ReadyThemePresets.presets.map { it.uiStylePreset.shapeMode }.distinct().size)
         val androidBarPresets = ReadyThemePresets.presets.filter { it.uiStylePreset.isConnectedAndroidBar }
@@ -713,30 +721,30 @@ class ExampleUnitTest {
 
         // 3. Middle-widget ordering, Z-order, free 2D coordinates & widened scale clamping
         assertEquals(
-            listOf("vehicle_hero", "weather_widget", "prayer_qibla", "speedometer", "vehicle_badge", "themes_4k"),
+            listOf("vehicle_hero", "weather_widget", "prayer_qibla", "speedometer", "vehicle_badge", "themes_4k", "smart_advisor"),
             DEFAULT_HOME_MIDDLE_WIDGETS_ORDER
         )
         val normalized = normalizeOrderedKeys(listOf("prayer_qibla", "invalid"), DEFAULT_HOME_MIDDLE_WIDGETS_ORDER)
         assertEquals(
-            listOf("prayer_qibla", "vehicle_hero", "weather_widget", "speedometer", "vehicle_badge", "themes_4k"),
+            listOf("prayer_qibla", "vehicle_hero", "weather_widget", "speedometer", "vehicle_badge", "themes_4k", "smart_advisor"),
             normalized
         )
 
         val moved = moveOrderedKey(DEFAULT_HOME_MIDDLE_WIDGETS_ORDER, DEFAULT_HOME_MIDDLE_WIDGETS_ORDER, "prayer_qibla", -1)
         assertEquals(
-            listOf("vehicle_hero", "prayer_qibla", "weather_widget", "speedometer", "vehicle_badge", "themes_4k"),
+            listOf("vehicle_hero", "prayer_qibla", "weather_widget", "speedometer", "vehicle_badge", "themes_4k", "smart_advisor"),
             moved
         )
 
         val swapped = swapOrderedKeys(DEFAULT_HOME_MIDDLE_WIDGETS_ORDER, DEFAULT_HOME_MIDDLE_WIDGETS_ORDER, "speedometer", "vehicle_hero")
         assertEquals(
-            listOf("speedometer", "weather_widget", "prayer_qibla", "vehicle_hero", "vehicle_badge", "themes_4k"),
+            listOf("speedometer", "weather_widget", "prayer_qibla", "vehicle_hero", "vehicle_badge", "themes_4k", "smart_advisor"),
             swapped
         )
 
         val broughtFront = bringKeyToEnd(DEFAULT_HOME_MIDDLE_WIDGETS_ORDER, DEFAULT_HOME_MIDDLE_WIDGETS_ORDER, "weather_widget")
         assertEquals(
-            listOf("vehicle_hero", "prayer_qibla", "speedometer", "vehicle_badge", "themes_4k", "weather_widget"),
+            listOf("vehicle_hero", "prayer_qibla", "speedometer", "vehicle_badge", "themes_4k", "smart_advisor", "weather_widget"),
             broughtFront
         )
 
@@ -1229,4 +1237,161 @@ class ExampleUnitTest {
         )
         assertEquals("", CockpitSettings().cloudLicenseEmail)
     }
+
+    @Test
+    fun vehicleVinDecoder_validatesDecodesAndEnforcesOnceDailyReminder() {
+        assertEquals("LGWFF6A59NH123456", VehicleVinDecoder.normalizeVin(" lgwff6a59-nh123456 "))
+        assertTrue(VehicleVinDecoder.isValidVinFormat("LGWFF6A59NH123456"))
+        assertFalse(VehicleVinDecoder.isValidVinFormat("LGWFF6A59IH123456")) // I forbidden
+        assertFalse(VehicleVinDecoder.isValidVinFormat("LGWFF6A59OH123456")) // O forbidden
+        assertFalse(VehicleVinDecoder.isValidVinFormat("LGWFF6A59QH123456")) // Q forbidden
+        assertFalse(VehicleVinDecoder.isValidVinFormat("SHORT123"))
+
+        val haval = VehicleVinDecoder.decodeOffline("LGWFF6A59NH123456")
+        assertTrue(haval.make.contains("HAVAL", ignoreCase = true))
+        assertEquals("2022", haval.modelYear)
+        assertEquals("الصين", haval.countryAr)
+
+        val toyota = VehicleVinDecoder.decodeOffline("JTMHU09J8R4123456")
+        assertTrue(toyota.make.contains("Toyota", ignoreCase = true))
+        assertEquals("2024", toyota.modelYear)
+        assertEquals("اليابان", toyota.countryAr)
+
+        // Daily reminder rules: only once per day after initial prompt, never when VIN saved
+        assertFalse(
+            VehicleVinDecoder.shouldShowDailyVinReminder(
+                savedVin = "LGWFF6A59NH123456",
+                initialPromptShown = true,
+                lastReminderDayKey = "2026-12-15",
+                todayKey = "2026-12-16"
+            )
+        )
+        assertFalse(
+            VehicleVinDecoder.shouldShowDailyVinReminder(
+                savedVin = "",
+                initialPromptShown = false,
+                lastReminderDayKey = "",
+                todayKey = "2026-12-16"
+            )
+        )
+        assertFalse(
+            VehicleVinDecoder.shouldShowDailyVinReminder(
+                savedVin = "",
+                initialPromptShown = true,
+                lastReminderDayKey = "2026-12-16",
+                todayKey = "2026-12-16"
+            )
+        )
+        assertTrue(
+            VehicleVinDecoder.shouldShowDailyVinReminder(
+                savedVin = "",
+                initialPromptShown = true,
+                lastReminderDayKey = "2026-12-15",
+                todayKey = "2026-12-16"
+            )
+        )
+    }
+
+    @Test
+    fun parseObdMode09Vin_extractsAsciiVinFromMultiFrameEcuResponse() {
+        // ASCII hex for "LGWFF6A59NH123456" prefixed with ISO-TP Mode 09 PID 02 (49 02 01)
+        val raw = """
+            014
+            0: 49 02 01 4C 47 57
+            1: 46 46 36 41 35 39 4E
+            2: 48 31 32 33 34 35 36
+        """.trimIndent()
+        assertEquals("LGWFF6A59NH123456", parseObdMode09Vin(raw))
+        assertNull(parseObdMode09Vin("NO DATA"))
+    }
+
+    @Test
+    fun settingsCatalog_hasStructuredSubTabsForEveryMainTabAndAccurateSearch() {
+        // Every main tab must have at least 3 organized sub-tabs
+        val mainTabs = com.example.ui.screens.SettingsMainTab.entries
+        assertEquals(6, mainTabs.size)
+        mainTabs.forEach { tab ->
+            assertTrue("Expected >= 3 sub-tabs for ${tab.id}", tab.subTabs().size >= 3)
+        }
+
+        // Every sub-tab should be discoverable through the search catalog
+        val catalogSubTabs = com.example.ui.screens.SettingsSearchCatalog.entries.map { it.subTab }.toSet()
+        assertEquals(com.example.ui.screens.SettingsSubTab.entries.toSet(), catalogSubTabs)
+
+        // Arabic normalization & English keyword search tests
+        val vinResults = com.example.ui.screens.SettingsSearchCatalog.search("شاصي")
+        assertTrue(vinResults.isNotEmpty())
+        assertEquals(com.example.ui.screens.SettingsSubTab.SMART_ADVISOR_VIN, vinResults.first().subTab)
+
+        val wallpaperResults = com.example.ui.screens.SettingsSearchCatalog.search("خلفيه")
+        assertTrue(wallpaperResults.any { it.subTab == com.example.ui.screens.SettingsSubTab.WALLPAPERS })
+
+        val obdResults = com.example.ui.screens.SettingsSearchCatalog.search("OBD2")
+        assertTrue(obdResults.any { it.subTab == com.example.ui.screens.SettingsSubTab.OBD2_CONNECTION })
+
+        val tempResults = com.example.ui.screens.SettingsSearchCatalog.search("حرارة القير")
+        assertTrue(tempResults.any { it.subTab == com.example.ui.screens.SettingsSubTab.SAFETY_LIMITS })
+
+        val emptyResults = com.example.ui.screens.SettingsSearchCatalog.search("   ")
+        assertTrue(emptyResults.isEmpty())
+    }
+
+    @Test
+    fun smartAdvisorWidget_defaultsDirectlyUnderThemes4kAndSupportsScaling() {
+        val wideThemesPos = com.example.data.preferences.resolveDefaultMiddleWidgetPosition("themes_4k", isWide = true)
+        val wideAdvisorPos = com.example.data.preferences.resolveDefaultMiddleWidgetPosition("smart_advisor", isWide = true)
+        assertEquals(wideThemesPos.first, wideAdvisorPos.first, 0.001f)
+        assertTrue("Smart Advisor should sit below Themes 4K on wide layout", wideAdvisorPos.second > wideThemesPos.second)
+
+        val compactThemesPos = com.example.data.preferences.resolveDefaultMiddleWidgetPosition("themes_4k", isWide = false)
+        val compactAdvisorPos = com.example.data.preferences.resolveDefaultMiddleWidgetPosition("smart_advisor", isWide = false)
+        assertEquals(compactThemesPos.first, compactAdvisorPos.first, 0.001f)
+        assertTrue("Smart Advisor should sit below Themes 4K on compact layout", compactAdvisorPos.second > compactThemesPos.second)
+
+        val defaults = com.example.data.preferences.CockpitSettings()
+        assertTrue(defaults.showHomeSmartAdvisor)
+        assertTrue(defaults.homeSmartAdvisorScale < 1.0f)
+        assertEquals(0.40f, clampMiddleWidgetScale(0.10f, "smart_advisor"), 0.001f)
+        assertEquals(2.80f, clampMiddleWidgetScale(4.50f, "smart_advisor"), 0.001f)
+    }
+
+    @Test
+    fun securityHardeningGuards_blockUntrustedHostsRedirectsAndMaskPiiLogs() {
+        // OBD Wi-Fi host allowlist: permit only RFC1918 LAN IPs and .local mDNS
+        assertTrue(isValidObdWifiHost("192.168.0.10"))
+        assertTrue(isValidObdWifiHost("10.0.0.10"))
+        assertTrue(isValidObdWifiHost("172.16.1.5"))
+        assertTrue(isValidObdWifiHost("172.31.255.254"))
+        assertTrue(isValidObdWifiHost("obd-adapter.local"))
+        assertFalse(isValidObdWifiHost("127.0.0.1"))
+        assertFalse(isValidObdWifiHost("169.254.169.254"))
+        assertFalse(isValidObdWifiHost("8.8.8.8"))
+        assertFalse(isValidObdWifiHost("172.32.0.1"))
+        assertFalse(isValidObdWifiHost("evil.example.com"))
+
+        // OTA update download redirect host allowlist
+        assertTrue(AppUpdateChecker.isAllowedDownloadRedirectHost("github.com"))
+        assertTrue(AppUpdateChecker.isAllowedDownloadRedirectHost("api.github.com"))
+        assertTrue(AppUpdateChecker.isAllowedDownloadRedirectHost("objects.githubusercontent.com"))
+        assertTrue(AppUpdateChecker.isAllowedDownloadRedirectHost("release-assets.githubusercontent.com"))
+        assertFalse(AppUpdateChecker.isAllowedDownloadRedirectHost("evil.example.com"))
+        assertFalse(AppUpdateChecker.isAllowedDownloadRedirectHost("github.com.evil.com"))
+        assertFalse(AppUpdateChecker.isAllowedDownloadRedirectHost("169.254.169.254"))
+
+        // WebMap tile host allowlist
+        assertTrue(com.example.ui.components.isAllowedWebMapTileHost("mt0.google.com"))
+        assertTrue(com.example.ui.components.isAllowedWebMapTileHost("a.basemaps.cartocdn.com"))
+        assertTrue(com.example.ui.components.isAllowedWebMapTileHost("server.arcgisonline.com"))
+        assertTrue(com.example.ui.components.isAllowedWebMapTileHost("tile.openstreetmap.org"))
+        assertTrue(com.example.ui.components.isAllowedWebMapTileHost("localhost"))
+        assertFalse(com.example.ui.components.isAllowedWebMapTileHost("evil.example.com"))
+        assertFalse(com.example.ui.components.isAllowedWebMapTileHost("google.com.evil.com"))
+
+        // Firestore error log email masking
+        assertEquals("ab***@gmail.com", com.example.data.security.maskEmailForLogs("abodos1@gmail.com"))
+        assertEquals("a***@test.org", com.example.data.security.maskEmailForLogs("a@test.org"))
+        assertEquals("***", com.example.data.security.maskEmailForLogs("not-an-email"))
+        assertNull(com.example.data.security.maskEmailForLogs("   "))
+    }
 }
+

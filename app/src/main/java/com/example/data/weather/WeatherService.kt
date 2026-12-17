@@ -70,8 +70,14 @@ class WeatherService {
                 if (!response.isSuccessful) {
                     return@withContext WeatherUiState.Error(cityNameAr, "تعذر تحديث الطقس")
                 }
-                val body = response.body?.string()
-                    ?: return@withContext WeatherUiState.Error(cityNameAr, "بيانات غير متوفرة")
+                val contentLength = response.body?.contentLength() ?: -1L
+                if (contentLength > MAX_WEATHER_BODY_BYTES) {
+                    return@withContext WeatherUiState.Error(cityNameAr, "بيانات غير صالحة")
+                }
+                val body = response.peekBody(MAX_WEATHER_BODY_BYTES).string()
+                if (body.isBlank()) {
+                    return@withContext WeatherUiState.Error(cityNameAr, "بيانات غير متوفرة")
+                }
                 val root = JSONObject(body)
                 val current = root.getJSONObject("current")
                 val temp = current.getDouble("temperature_2m").toInt()
@@ -105,5 +111,9 @@ class WeatherService {
         80, 81, 82 -> "زخات مطر"
         95, 96, 99 -> "عاصفة رعدية"
         else -> "معتدل"
+    }
+
+    private companion object {
+        const val MAX_WEATHER_BODY_BYTES = 256L * 1024L
     }
 }

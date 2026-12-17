@@ -500,7 +500,10 @@ class RoadSpeedService(private val context: Context) {
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return null
-                val body = response.body?.string() ?: return null
+                val contentLength = response.body?.contentLength() ?: -1L
+                if (contentLength > MAX_OVERPASS_BODY_BYTES) return null
+                val body = response.peekBody(MAX_OVERPASS_BODY_BYTES).string()
+                if (body.isBlank()) return null
                 val root = JSONObject(body)
                 root.optJSONArray("elements")
             }
@@ -757,7 +760,10 @@ class RoadSpeedService(private val context: Context) {
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
-                val body = resp.body?.string() ?: return null
+                val contentLength = resp.body?.contentLength() ?: -1L
+                if (contentLength > MAX_NOMINATIM_BODY_BYTES) return null
+                val body = resp.peekBody(MAX_NOMINATIM_BODY_BYTES).string()
+                if (body.isBlank()) return null
                 val json = JSONObject(body)
                 val address = json.optJSONObject("address")
                 val extratags = json.optJSONObject("extratags")
@@ -853,6 +859,9 @@ class RoadSpeedService(private val context: Context) {
     }
 
     private companion object {
+        const val MAX_OVERPASS_BODY_BYTES = 2L * 1024L * 1024L
+        const val MAX_NOMINATIM_BODY_BYTES = 256L * 1024L
+
         val MAJOR_HIGHWAYS = setOf(
             "motorway",
             "motorway_link",

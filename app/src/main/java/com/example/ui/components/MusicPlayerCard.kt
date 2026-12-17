@@ -9,6 +9,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -57,6 +58,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -676,32 +680,34 @@ fun MediaScreen(
 private fun MiniEqualizerBars(isPlaying: Boolean, accentColor: Color) {
     val bars = remember { listOf(0.4f, 0.9f, 0.6f, 1.0f, 0.5f, 0.8f) }
     val infiniteTransition = if (isPlaying) rememberInfiniteTransition(label = "eq") else null
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.Bottom,
-        modifier = Modifier.height(16.dp)
-    ) {
-        bars.forEachIndexed { idx, base ->
-            val heightFrac = if (isPlaying && infiniteTransition != null) {
-                val anim by infiniteTransition.animateFloat(
-                    initialValue = 0.25f,
-                    targetValue = base,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = 360 + idx * 90),
-                        repeatMode = RepeatMode.Reverse
-                    ),
-                    label = "bar_$idx"
-                )
-                anim
-            } else {
-                0.2f
-            }
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .height((16f * heightFrac).dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(accentColor)
+    val barStates = if (isPlaying && infiniteTransition != null) {
+        bars.mapIndexed { idx, base ->
+            infiniteTransition.animateFloat(
+                initialValue = 0.25f,
+                targetValue = base,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 360 + idx * 90),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "bar_$idx"
+            )
+        }
+    } else {
+        null
+    }
+    Canvas(modifier = Modifier.width(44.dp).height(16.dp)) {
+        val barWidthPx = 4.dp.toPx()
+        val spacingPx = 4.dp.toPx()
+        val cornerPx = 2.dp.toPx()
+        bars.indices.forEach { idx ->
+            val frac = barStates?.get(idx)?.value ?: 0.2f
+            val barH = size.height * frac.coerceIn(0.15f, 1f)
+            val left = idx * (barWidthPx + spacingPx)
+            drawRoundRect(
+                color = accentColor,
+                topLeft = Offset(left, size.height - barH),
+                size = Size(barWidthPx, barH),
+                cornerRadius = CornerRadius(cornerPx, cornerPx)
             )
         }
     }

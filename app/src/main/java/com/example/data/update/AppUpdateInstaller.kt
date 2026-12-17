@@ -195,10 +195,10 @@ object AppUpdateInstaller {
         } ?: return false
 
         val activityInfo = resolveInfo.activityInfo ?: return false
-        val pkgName = activityInfo.packageName ?: return false
+        val pkgName = activityInfo.packageName?.trim() ?: return false
+        if (pkgName.isEmpty()) return false
         val appFlags = activityInfo.applicationInfo?.flags ?: 0
-        val isSystemInstaller = (appFlags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
-        return isSystemInstaller || pkgName.contains("packageinstaller", ignoreCase = true)
+        return (appFlags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
     }
 
     suspend fun exportApkToDownloads(

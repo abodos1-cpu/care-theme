@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import android.os.Build
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -10,6 +11,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -24,7 +26,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import java.io.ByteArrayInputStream
 import java.util.Locale
+
+private val ALLOWED_WEB_MAP_TILE_HOSTS = setOf(
+    "localhost",
+    "mt0.google.com",
+    "mt1.google.com",
+    "mt2.google.com",
+    "mt3.google.com",
+    "a.basemaps.cartocdn.com",
+    "b.basemaps.cartocdn.com",
+    "c.basemaps.cartocdn.com",
+    "d.basemaps.cartocdn.com",
+    "server.arcgisonline.com",
+    "tile.openstreetmap.org"
+)
 
 internal fun isAllowedWebMapOrigin(origin: String?): Boolean {
     if (origin.isNullOrBlank()) return false
@@ -41,6 +58,19 @@ internal fun isAllowedWebMapNavigation(uri: Uri?): Boolean {
         uri.host.equals("localhost", ignoreCase = true) &&
         uri.port == -1 &&
         uri.userInfo.isNullOrEmpty()
+}
+
+internal fun isAllowedWebMapTileHost(host: String?): Boolean {
+    val clean = host?.trim()?.lowercase(Locale.US) ?: return false
+    return clean in ALLOWED_WEB_MAP_TILE_HOSTS
+}
+
+internal fun isAllowedWebMapTileUrl(uri: Uri?): Boolean {
+    if (uri == null) return false
+    if (!uri.scheme.equals("https", ignoreCase = true)) return false
+    if (!uri.userInfo.isNullOrEmpty()) return false
+    if (uri.port != -1 && uri.port != 443) return false
+    return isAllowedWebMapTileHost(uri.host)
 }
 
 enum class LiveMapStyleMode(val id: String, val labelAr: String, val googleLayer: String) {
@@ -112,13 +142,13 @@ fun GoogleLiveWebMap(
 
             val targetWebView = this
             CookieManager.getInstance().apply {
-                setAcceptCookie(true)
-                setAcceptThirdPartyCookies(targetWebView, true)
+                setAcceptCookie(false)
+                setAcceptThirdPartyCookies(targetWebView, false)
             }
 
             settings.apply {
                 javaScriptEnabled = true
-                domStorageEnabled = true
+                domStorageEnabled = false
                 loadsImagesAutomatically = true
                 blockNetworkImage = false
                 allowFileAccess = false
@@ -127,7 +157,10 @@ fun GoogleLiveWebMap(
                 allowFileAccessFromFileURLs = false
                 @Suppress("DEPRECATION")
                 allowUniversalAccessFromFileURLs = false
-                setGeolocationEnabled(true)
+                setGeolocationEnabled(false)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    safeBrowsingEnabled = true
+                }
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 cacheMode = WebSettings.LOAD_DEFAULT
                 builtInZoomControls = false
@@ -165,7 +198,8 @@ fun GoogleLiveWebMap(
                     origin: String?,
                     callback: GeolocationPermissions.Callback?
                 ) {
-                    callback?.invoke(origin, isAllowedWebMapOrigin(origin), false)
+                    // GPS coordinates are pushed natively via window.updateVehicle; deny WebView geolocation prompts
+                    callback?.invoke(origin, false, false)
                 }
             }
 
@@ -175,6 +209,24 @@ fun GoogleLiveWebMap(
                     request: WebResourceRequest?
                 ): Boolean {
                     return !isAllowedWebMapNavigation(request?.url)
+                }
+
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val uri = request?.url
+                    if (!isAllowedWebMapTileUrl(uri)) {
+                        return WebResourceResponse(
+                            "text/plain",
+                            "UTF-8",
+                            403,
+                            "Forbidden",
+                            emptyMap(),
+                            ByteArrayInputStream(ByteArray(0))
+                        )
+                    }
+                    return super.shouldInterceptRequest(view, request)
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {

@@ -67,6 +67,8 @@ import coil.imageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.R
+import com.example.data.advisor.AdvisorLiveTelemetryContext
+import com.example.data.advisor.VehicleVinDecoder
 import com.example.data.preferences.ScreenDimensionMode
 import com.example.data.preferences.resolveHudGlassColor
 import com.example.data.security.CloudActivationCode
@@ -77,11 +79,13 @@ import com.example.data.security.CloudLicenseRepository
 import com.example.data.security.CloudUiState
 import com.example.data.security.authStateFlow
 import com.example.data.security.signOutGoogle
+import com.example.data.weather.WeatherUiState
 import com.example.ui.components.BottomCarbonDock
 import com.example.ui.components.BottomDockRenderState
 import com.example.ui.components.CloudAuthSignInGate
 import com.example.ui.components.CloudLicenseGateOverlay
 import com.example.ui.components.CockpitLayoutEditorDialog
+import com.example.ui.components.DailyVinReminderBanner
 import com.example.ui.components.DeviceActivationGateOverlay
 import com.example.ui.components.FloatingMiniMapOverlay
 import com.example.ui.components.HomeCockpitStage
@@ -91,8 +95,10 @@ import com.example.ui.components.Obd2DevicePickerDialog
 import com.example.ui.components.ScenicBackgroundCanvas
 import com.example.ui.components.ScreenDimensionsDialog
 import com.example.ui.components.ScreenMetricsInfo
+import com.example.ui.components.SmartVehicleAdvisorDialog
 import com.example.ui.components.TopStatusBar
 import com.example.ui.components.VehicleSelectorDialog
+import com.example.ui.components.VinEntryOptionalDialog
 import com.example.ui.components.WeatherAtmosphereOverlay
 import com.example.ui.screens.CustomizationScreen
 import com.example.ui.screens.CustomizationSection
@@ -121,7 +127,8 @@ private sealed interface CloudAuthRuntimeState {
 
 @Composable
 fun HavalCockpitApp(viewModel: CockpitViewModel) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val themeSettings by viewModel.themeSettingsFlow.collectAsStateWithLifecycle()
+    val appUpdateBundle by viewModel.appUpdateStateFlow.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var currentDestination by rememberSaveable { mutableStateOf(CockpitDestination.COCKPIT) }
     var customizationSection by rememberSaveable { mutableStateOf(CustomizationSection.ALL) }
@@ -132,6 +139,11 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
     var showObdDeviceDialog by remember { mutableStateOf(false) }
     var showVehicleSelectorDialog by remember { mutableStateOf(false) }
     var showNavAppPickerDialog by remember { mutableStateOf(false) }
+    var showVinEntryDialog by remember { mutableStateOf(false) }
+    var isVinFirstTimeModal by remember { mutableStateOf(false) }
+    var showDailyVinReminderBanner by remember { mutableStateOf(false) }
+    var showSmartAdvisorDialog by remember { mutableStateOf(false) }
+    var vinPromptEvaluatedThisLaunch by rememberSaveable { mutableStateOf(false) }
     var isPostFirstFrame by remember { mutableStateOf(false) }
     var isAmbientEffectsReady by remember { mutableStateOf(false) }
 
@@ -337,15 +349,15 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         HavalCockpitTheme(
-            accentTheme = state.settings.accentTheme,
-            customAccentColorArgb = state.settings.customAccentColorArgb,
-            topIconsColorArgb = state.settings.topIconsColorArgb,
-            middleIconsColorArgb = state.settings.middleIconsColorArgb,
-            uiStylePreset = state.settings.uiStylePreset,
-            fontFamilyPreset = state.settings.fontFamilyPreset,
-            fontScaleMultiplier = state.settings.fontScaleMultiplier,
-            boldTextEnabled = state.settings.boldTextEnabled,
-            fontColorPreset = state.settings.fontColorPreset
+            accentTheme = themeSettings.accentTheme,
+            customAccentColorArgb = themeSettings.customAccentColorArgb,
+            topIconsColorArgb = themeSettings.topIconsColorArgb,
+            middleIconsColorArgb = themeSettings.middleIconsColorArgb,
+            uiStylePreset = themeSettings.uiStylePreset,
+            fontFamilyPreset = themeSettings.fontFamilyPreset,
+            fontScaleMultiplier = themeSettings.fontScaleMultiplier,
+            boldTextEnabled = themeSettings.boldTextEnabled,
+            fontColorPreset = themeSettings.fontColorPreset
         ) {
             val runtime = cloudRuntimeState
             val resolvedDeviceIdentity = hwActivation.deviceIdentity
@@ -376,8 +388,8 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                 CloudAuthSignInGate(
                     deviceId = resolvedDeviceIdentity.deviceId,
                     hasValidSignature = resolvedDeviceIdentity.hasValidSignature,
-                    appUpdateState = state.appUpdate.checkState,
-                    apkInstallState = state.appUpdate.installState,
+                    appUpdateState = appUpdateBundle.checkState,
+                    apkInstallState = appUpdateBundle.installState,
                     onAuthSuccess = {},
                     onCheckAndInstallUpdate = {
                         viewModel.triggerOneTapAppUpdate(
@@ -463,8 +475,8 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                         CloudLicenseGateOverlay(
                             gateState = cloudGateState,
                             deviceId = resolvedDeviceIdentity.deviceId,
-                            appUpdateState = state.appUpdate.checkState,
-                            apkInstallState = state.appUpdate.installState,
+                            appUpdateState = appUpdateBundle.checkState,
+                            apkInstallState = appUpdateBundle.installState,
                             onRedeemCode = cloudViewModel::redeemActivationCode,
                             onClaimOwnerDirect = cloudViewModel::claimOwnerDirectBinding,
                             onTransferToThisDevice = cloudViewModel::transferLicenseToCurrentDevice,
@@ -477,6 +489,74 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                             }
                         )
                     } else {
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val smartAdvisorViewModel: SmartAdvisorViewModel = viewModel()
+            val advisorUiState by smartAdvisorViewModel.uiState.collectAsStateWithLifecycle()
+
+            LaunchedEffect(state.settings.smartAdvisorCachedReportJson, state.settings.vehicleVin) {
+                smartAdvisorViewModel.hydrateCachedReportIfNeeded(
+                    cachedJson = state.settings.smartAdvisorCachedReportJson,
+                    currentVin = state.settings.vehicleVin
+                )
+            }
+
+            // Optional first-run VIN prompt and once-daily reminder (after first frame settles)
+            LaunchedEffect(
+                isAmbientEffectsReady,
+                state.settings.vehicleVin,
+                state.settings.vinPromptInitialShown,
+                state.settings.vinLastReminderDayKey
+            ) {
+                if (!isAmbientEffectsReady || vinPromptEvaluatedThisLaunch) return@LaunchedEffect
+                kotlinx.coroutines.delay(900L)
+                vinPromptEvaluatedThisLaunch = true
+                val todayKey = VehicleVinDecoder.todayDayKey()
+                if (state.settings.vehicleVin.isBlank()) {
+                    if (!state.settings.vinPromptInitialShown) {
+                        isVinFirstTimeModal = true
+                        showVinEntryDialog = true
+                    } else if (
+                        VehicleVinDecoder.shouldShowDailyVinReminder(
+                            savedVin = state.settings.vehicleVin,
+                            initialPromptShown = state.settings.vinPromptInitialShown,
+                            lastReminderDayKey = state.settings.vinLastReminderDayKey,
+                            todayKey = todayKey
+                        )
+                    ) {
+                        showDailyVinReminderBanner = true
+                        viewModel.markVinDailyReminderShown()
+                    }
+                }
+            }
+
+            val buildAdvisorContext: () -> AdvisorLiveTelemetryContext = {
+                val maintSummary = state.maintenanceCards
+                    .filter { it.remainingPercent <= 25 }
+                    .take(3)
+                    .joinToString("، ") { "${it.entity.titleAr} (متبقي ${it.remainingKm.toInt()} كم)" }
+                val tpms = state.obdSnapshot.tpmsReading
+                AdvisorLiveTelemetryContext(
+                    vin = state.settings.vehicleVin,
+                    make = state.settings.vehicleVinMake,
+                    model = state.settings.vehicleVinModel,
+                    modelYear = state.settings.vehicleVinYear,
+                    engine = state.settings.vehicleVinEngine,
+                    fallbackVehicleName = state.settings.vehicleName,
+                    verifiedByObd = state.settings.vehicleVinVerifiedByObd,
+                    isObdConnected = state.obdSnapshot.isConnected,
+                    odometerKm = state.settings.odometerKm,
+                    engineTempC = state.obdSnapshot.engineTempC,
+                    gearboxTempC = state.obdSnapshot.gearboxTempC,
+                    batteryVolts = state.obdSnapshot.batteryVolts,
+                    frontLeftPsi = tpms?.flPsi,
+                    frontRightPsi = tpms?.frPsi,
+                    rearLeftPsi = tpms?.rlPsi,
+                    rearRightPsi = tpms?.rrPsi,
+                    ambientTempC = (state.weather as? WeatherUiState.Ready)?.temperatureC,
+                    maintenanceAlertsSummary = maintSummary
+                )
+            }
+
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -683,6 +763,10 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                                 customizationSection = CustomizationSection.THEMES
                                                 currentDestination = CockpitDestination.CUSTOMIZE
                                             },
+                                            onOpenSmartAdvisor = {
+                                                showDailyVinReminderBanner = false
+                                                showSmartAdvisorDialog = true
+                                            },
                                             availableStageHeightDp = (scaledMaxHeight - 132.dp).coerceAtLeast(220.dp),
                                             availableStageWidthDp = (scaledMaxWidth - state.settings.leftDockSafePaddingDp.dp - marginDp * 2).coerceAtLeast(280.dp),
                                             isPostFirstFrame = isPostFirstFrame,
@@ -817,6 +901,14 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                             onCompassScaleChange = viewModel::setCompassCustomScale,
                                             onUpdateVehicleName = viewModel::setVehicleName,
                                             onOpenVehicleSelector = { showVehicleSelectorDialog = true },
+                                            onOpenSmartAdvisor = { showSmartAdvisorDialog = true },
+                                            onOpenVinDialog = { showVinEntryDialog = true },
+                                            onSmartAdvisorScaleChange = { scale ->
+                                                viewModel.setHomeMiddleWidgetScale("smart_advisor", scale)
+                                            },
+                                            onResetSmartAdvisorPosition = {
+                                                viewModel.resetMiddleWidgetPosition("smart_advisor")
+                                            },
                                             onSelectSpeedometerStyle = viewModel::selectSpeedometerStyle,
                                             onSelectSpeedometerSize = viewModel::selectSpeedometerSize,
                                             onSpeedometerCustomScaleChange = viewModel::setSpeedometerCustomScale,
@@ -1092,6 +1184,103 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                     openPreferredNavigationApp(queryOverride = null, adjacentSplit = false)
                                 },
                                 onDismiss = { showNavAppPickerDialog = false }
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = showDailyVinReminderBanner && state.settings.vehicleVin.isBlank() && !showVinEntryDialog && !showSmartAdvisorDialog,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 60.dp, start = 14.dp, end = 14.dp)
+                        ) {
+                            DailyVinReminderBanner(
+                                onEnterVinClick = {
+                                    showDailyVinReminderBanner = false
+                                    isVinFirstTimeModal = false
+                                    showVinEntryDialog = true
+                                },
+                                onDismiss = {
+                                    showDailyVinReminderBanner = false
+                                    viewModel.markVinDailyReminderShown()
+                                }
+                            )
+                        }
+
+                        if (showVinEntryDialog) {
+                            VinEntryOptionalDialog(
+                                settings = state.settings,
+                                obdSnapshot = state.obdSnapshot,
+                                isDecodingVin = advisorUiState.isDecodingVin,
+                                decodedProfile = advisorUiState.decodedVinProfile,
+                                isFirstTimePrompt = isVinFirstTimeModal,
+                                onVinTextChanged = { vin, byObd ->
+                                    smartAdvisorViewModel.decodeVinOnline(vin, byObd)
+                                },
+                                onOpenObdPicker = {
+                                    showVinEntryDialog = false
+                                    openObdPickerWithPermission()
+                                },
+                                onSaveProfile = { vin, make, model, year, engine, verifiedByObd ->
+                                    viewModel.saveVehicleVinProfile(
+                                        vin = vin,
+                                        make = make,
+                                        model = model,
+                                        year = year,
+                                        engine = engine,
+                                        verifiedByObd = verifiedByObd
+                                    )
+                                    showVinEntryDialog = false
+                                    showDailyVinReminderBanner = false
+                                    showSmartAdvisorDialog = true
+                                    val updatedCtx = buildAdvisorContext().copy(
+                                        vin = vin,
+                                        make = make,
+                                        model = model,
+                                        modelYear = year,
+                                        engine = engine,
+                                        verifiedByObd = verifiedByObd
+                                    )
+                                    smartAdvisorViewModel.analyzeVehicle(
+                                        contextData = updatedCtx,
+                                        onPersistReportJson = viewModel::saveSmartAdvisorCachedReportJson
+                                    )
+                                },
+                                onDismiss = {
+                                    showVinEntryDialog = false
+                                    viewModel.markVinInitialPromptDismissed()
+                                }
+                            )
+                        }
+
+                        if (showSmartAdvisorDialog) {
+                            SmartVehicleAdvisorDialog(
+                                settings = state.settings,
+                                obdSnapshot = state.obdSnapshot,
+                                advisorState = advisorUiState,
+                                onEditVinClick = {
+                                    showSmartAdvisorDialog = false
+                                    isVinFirstTimeModal = false
+                                    showVinEntryDialog = true
+                                },
+                                onOpenObdPicker = {
+                                    showSmartAdvisorDialog = false
+                                    openObdPickerWithPermission()
+                                },
+                                onRefreshSpecsReport = {
+                                    smartAdvisorViewModel.analyzeVehicle(
+                                        contextData = buildAdvisorContext(),
+                                        onPersistReportJson = viewModel::saveSmartAdvisorCachedReportJson
+                                    )
+                                },
+                                onAskQuestion = { question ->
+                                    smartAdvisorViewModel.askQuestion(
+                                        question = question,
+                                        contextData = buildAdvisorContext()
+                                    )
+                                },
+                                onDismiss = { showSmartAdvisorDialog = false }
                             )
                         }
                     }

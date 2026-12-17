@@ -223,7 +223,7 @@ fun WeatherAtmosphereOverlay(
     } else {
         null
     }
-    val flowPhase = if (needsFlowAnimation && transition != null) {
+    val flowPhaseState = if (needsFlowAnimation && transition != null) {
         transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
@@ -231,11 +231,11 @@ fun WeatherAtmosphereOverlay(
                 animation = tween(durationMillis = 2200, easing = LinearEasing)
             ),
             label = "weather_flow_phase"
-        ).value
+        )
     } else {
-        0f
+        null
     }
-    val driftPhase = if (needsDriftAnimation && transition != null) {
+    val driftPhaseState = if (needsDriftAnimation && transition != null) {
         transition.animateFloat(
             initialValue = -1f,
             targetValue = 1f,
@@ -244,14 +244,16 @@ fun WeatherAtmosphereOverlay(
                 repeatMode = RepeatMode.Reverse
             ),
             label = "weather_cloud_drift_phase"
-        ).value
+        )
     } else {
-        0f
+        null
     }
 
     val ribbonPath = remember { Path() }
 
     Canvas(modifier = modifier.fillMaxSize()) {
+        val flowPhase = flowPhaseState?.value ?: 0f
+        val driftPhase = driftPhaseState?.value ?: 0f
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
