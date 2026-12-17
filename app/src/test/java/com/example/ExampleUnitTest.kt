@@ -1393,5 +1393,60 @@ class ExampleUnitTest {
         assertEquals("***", com.example.data.security.maskEmailForLogs("not-an-email"))
         assertNull(com.example.data.security.maskEmailForLogs("   "))
     }
+
+    @Test
+    fun advisorHealthEngine_evaluatesLiveObdSeverityPromptsAndClipboardReport() {
+        val disconnected = com.example.data.telemetry.ObdLiveSnapshot()
+        val needsVin = com.example.data.advisor.AdvisorHealthEngine.evaluate(
+            obd = disconnected,
+            hasVehicleVin = false,
+            overdueMaintenanceCount = 0
+        )
+        assertEquals(com.example.data.advisor.AdvisorHealthLevel.NEEDS_VIN, needsVin.level)
+        assertEquals(5, needsVin.suggestedPromptsAr.size)
+
+        val healthyConnected = com.example.data.telemetry.ObdLiveSnapshot(
+            status = com.example.data.telemetry.ObdConnectionStatus.CONNECTED,
+            engineTempC = 91,
+            gearboxTempC = 84,
+            batteryVolts = 13.8f,
+            tpmsReading = com.example.data.telemetry.TpmsQuadReading(35, 35, 34, 34)
+        )
+        val optimal = com.example.data.advisor.AdvisorHealthEngine.evaluate(
+            obd = healthyConnected,
+            hasVehicleVin = true,
+            overdueMaintenanceCount = 0
+        )
+        assertEquals(com.example.data.advisor.AdvisorHealthLevel.OPTIMAL, optimal.level)
+        assertTrue(optimal.alertsAr.isEmpty())
+
+        val criticalOverheat = healthyConnected.copy(
+            engineTempC = 108,
+            tpmsReading = com.example.data.telemetry.TpmsQuadReading(24, 35, 34, 34)
+        )
+        val critical = com.example.data.advisor.AdvisorHealthEngine.evaluate(
+            obd = criticalOverheat,
+            hasVehicleVin = true,
+            overdueMaintenanceCount = 1
+        )
+        assertEquals(com.example.data.advisor.AdvisorHealthLevel.CRITICAL, critical.level)
+        assertTrue(critical.alertsAr.size >= 3)
+        assertTrue(critical.suggestedPromptsAr.first().contains("108"))
+
+        val formatted = com.example.data.advisor.AdvisorHealthEngine.formatReportForClipboard(
+            com.example.data.advisor.SmartVehicleSpecsReport(
+                vin = "LGWFF6A59NH123456",
+                vehicleTitleAr = "هافال H9 2024",
+                engineTempNormalAr = "85°C – 98°C",
+                tirePressureRecommendedAr = "35 PSI",
+                smartAdvice = listOf("افحص مستوى سائل التبريد قبل السفر")
+            )
+        )
+        assertTrue(formatted.contains("LGWFF6A59NH123456"))
+        assertTrue(formatted.contains("85°C – 98°C"))
+        assertTrue(formatted.contains("35 PSI"))
+        assertTrue(formatted.contains("OBD2"))
+    }
 }
+
 

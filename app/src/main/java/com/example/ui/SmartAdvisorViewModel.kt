@@ -102,6 +102,17 @@ class SmartAdvisorViewModel(
         _uiState.update { it.copy(isDecodingVin = false, decodedVinProfile = null) }
     }
 
+    fun clearChat() {
+        if (_uiState.value.isChatLoading) return
+        _uiState.update {
+            it.copy(
+                chatMessages = emptyList(),
+                streamingReplyText = "",
+                chatErrorAr = null
+            )
+        }
+    }
+
     fun analyzeVehicle(
         contextData: AdvisorLiveTelemetryContext,
         onPersistReportJson: (String) -> Unit

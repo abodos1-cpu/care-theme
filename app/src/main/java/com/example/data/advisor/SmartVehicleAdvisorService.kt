@@ -3,6 +3,7 @@ package com.example.data.advisor
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
@@ -238,6 +239,15 @@ class SmartVehicleAdvisorService {
         )
     }
 
+    private fun ensureFirebaseAiReady() {
+        val ready = runCatching { FirebaseApp.getInstance() }.isSuccess
+        if (!ready) {
+            throw IllegalStateException(
+                "خدمة المستشار الذكي غير مهيأة في هذه الحزمة. يرجى تثبيت النسخة المكتملة بإعدادات Firebase."
+            )
+        }
+    }
+
     private fun fullCauseMessagesLower(t: Throwable): String =
         generateSequence(t) { it.cause }
             .take(8)
@@ -341,6 +351,7 @@ class SmartVehicleAdvisorService {
     }
 
     suspend fun generateVehicleSpecsReport(ctx: AdvisorLiveTelemetryContext): SmartVehicleSpecsReport {
+        ensureFirebaseAiReady()
         val prompt = buildString {
             appendLine("أعد تقريراً فنياً دقيقاً وموثوقاً لهذه السيارة باللغة العربية بصيغة JSON المطابقة للمخطط المحدد.")
             appendLine(buildVehicleContextBlock(ctx))
@@ -390,6 +401,7 @@ class SmartVehicleAdvisorService {
         question: String,
         onChunk: (String) -> Unit
     ): String {
+        ensureFirebaseAiReady()
         val contextPrompt = buildString {
             appendLine(buildVehicleContextBlock(ctx))
             appendLine("سؤال السائق: $question")

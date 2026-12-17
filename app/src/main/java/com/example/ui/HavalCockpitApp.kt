@@ -110,6 +110,7 @@ import com.example.ui.theme.HavalCockpitTheme
 import com.example.ui.theme.LocalCockpitAccent
 import com.example.ui.theme.ObsidianBlack
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -123,6 +124,7 @@ private sealed interface CloudAuthRuntimeState {
         val firestore: FirebaseFirestore,
         val user: FirebaseUser?
     ) : CloudAuthRuntimeState
+    data class FirebaseUnconfigured(val reasonAr: String) : CloudAuthRuntimeState
 }
 
 @Composable
@@ -334,13 +336,29 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
     ) {
         withFrameNanos { }
         withFrameNanos { }
-        val (auth, firestore) = withContext(Dispatchers.IO) {
-            val appCtx = context.applicationContext
-            val databaseId = appCtx.getString(R.string.firestore_database_id)
-            val fbAuth = Firebase.auth
-            val fbDb = FirebaseFirestore.getInstance(databaseId)
-            fbAuth to fbDb
+        val initResult = withContext(Dispatchers.IO) {
+            runCatching {
+                val appCtx = context.applicationContext
+                if (FirebaseApp.getApps(appCtx).isEmpty()) {
+                    FirebaseApp.initializeApp(appCtx)
+                }
+                if (FirebaseApp.getApps(appCtx).isEmpty()) {
+                    error("FirebaseApp not configured")
+                }
+                val databaseId = appCtx.getString(R.string.firestore_database_id)
+                val fbAuth = Firebase.auth
+                val fbDb = FirebaseFirestore.getInstance(databaseId)
+                fbAuth to fbDb
+            }
         }
+        val pair = initResult.getOrNull()
+        if (pair == null) {
+            value = CloudAuthRuntimeState.FirebaseUnconfigured(
+                reasonAr = "لم يتم تضمين ملف إعدادات Firebase داخل هذه الحزمة. أضف GOOGLE_SERVICES_JSON_BASE64 في إعدادات GitHub Secrets ثم أعد بناء التحديث لتفعيل تسجيل الدخول والمستشار الذكي."
+            )
+            return@produceState
+        }
+        val (auth, firestore) = pair
         value = CloudAuthRuntimeState.Ready(auth = auth, firestore = firestore, user = auth.currentUser)
         auth.authStateFlow().collect { user ->
             value = CloudAuthRuntimeState.Ready(auth = auth, firestore = firestore, user = user)
@@ -362,7 +380,7 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
             val runtime = cloudRuntimeState
             val resolvedDeviceIdentity = hwActivation.deviceIdentity
             val isLocallyUnlocked = hwActivation.hasValidLocalCloudActivation
-            if (runtime !is CloudAuthRuntimeState.Ready || !hwActivation.isLoaded || resolvedDeviceIdentity == null) {
+            if (runtime is CloudAuthRuntimeState.Initializing || !hwActivation.isLoaded || resolvedDeviceIdentity == null) {
                 var showLoadingSpinner by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) {
                     kotlinx.coroutines.delay(350L)
@@ -382,8 +400,23 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                         )
                     }
                 }
+            } else if (runtime is CloudAuthRuntimeState.FirebaseUnconfigured && !isLocallyUnlocked) {
+                CloudAuthSignInGate(
+                    deviceId = resolvedDeviceIdentity.deviceId,
+                    hasValidSignature = resolvedDeviceIdentity.hasValidSignature,
+                    appUpdateState = appUpdateBundle.checkState,
+                    apkInstallState = appUpdateBundle.installState,
+                    onAuthSuccess = {},
+                    onCheckAndInstallUpdate = {
+                        viewModel.triggerOneTapAppUpdate(
+                            preferredUrl = null,
+                            checkFirstIfNeeded = true
+                        )
+                    }
+                )
             } else {
-            val activeUser = runtime.user
+            val readyRuntime = runtime as? CloudAuthRuntimeState.Ready
+            val activeUser = readyRuntime?.user
             if (!isLocallyUnlocked && activeUser == null) {
                 CloudAuthSignInGate(
                     deviceId = resolvedDeviceIdentity.deviceId,
@@ -403,13 +436,13 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                 key(uid ?: "local_bound") {
                     val credentialManager = remember(context) { CredentialManager.create(context) }
                     val authScope = rememberCoroutineScope()
-                    val cloudViewModel: CloudLicenseViewModel? = if (activeUser != null && uid != null) {
+                    val cloudViewModel: CloudLicenseViewModel? = if (readyRuntime != null && activeUser != null && uid != null) {
                         viewModel(
                             key = uid,
                             factory = viewModelFactory {
                                 initializer {
                                     CloudLicenseViewModel(
-                                        repository = CloudLicenseRepository(runtime.firestore, runtime.auth),
+                                        repository = CloudLicenseRepository(readyRuntime.firestore, readyRuntime.auth),
                                         prefsRepo = viewModel.preferencesRepository,
                                         deviceIdentity = resolvedDeviceIdentity,
                                         currentUserId = uid,
@@ -1255,10 +1288,16 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                         }
 
                         if (showSmartAdvisorDialog) {
+                            val overdueMaintenanceCount = remember(state.maintenanceCards) {
+                                state.maintenanceCards.count {
+                                    it.statusLevel == MaintenanceStatusLevel.CRITICAL
+                                }
+                            }
                             SmartVehicleAdvisorDialog(
                                 settings = state.settings,
                                 obdSnapshot = state.obdSnapshot,
                                 advisorState = advisorUiState,
+                                overdueMaintenanceCount = overdueMaintenanceCount,
                                 onEditVinClick = {
                                     showSmartAdvisorDialog = false
                                     isVinFirstTimeModal = false
@@ -1280,6 +1319,7 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                         contextData = buildAdvisorContext()
                                     )
                                 },
+                                onClearChat = smartAdvisorViewModel::clearChat,
                                 onDismiss = { showSmartAdvisorDialog = false }
                             )
                         }

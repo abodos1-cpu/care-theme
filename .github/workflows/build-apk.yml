@@ -114,9 +114,10 @@ jobs:
           fi
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.3.1'
+          cache-provider: 'basic'
 
       - name: Build Debug APK
         shell: bash
@@ -130,10 +131,16 @@ jobs:
           trap 'MSG=$(grep -iE "^FAILURE:|What went wrong:|Caused by:|(^|[[:space:]])e: |^ERROR:|Exception" "$LOG" 2>/dev/null | head -n 10 | tr "\n" " "); [ -z "$MSG" ] && MSG=$(tail -n 12 "$LOG" 2>/dev/null | tr "\n" " "); echo "::error title=Gradle Build Failed::$MSG"' ERR
 
           if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n\t ' | base64 -d > app/google-services.json
+            if printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n\t ' | base64 -d > app/google-services.json 2>/dev/null \
+              && python3 -m json.tool app/google-services.json >/dev/null 2>&1; then
+              echo "::notice::Restored valid app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+            else
+              rm -f app/google-services.json
+              echo "::warning::GOOGLE_SERVICES_JSON_BASE64 secret is invalid JSON or Base64; continuing without Firebase config."
+            fi
           fi
           if [ ! -f app/google-services.json ]; then
-            echo "::warning::app/google-services.json is missing from the repository; Firebase Auth/Firestore will stay unconfigured in the CI APK unless committed or provided via GOOGLE_SERVICES_JSON_BASE64."
+            echo "::warning::app/google-services.json is missing from the repository; Firebase Auth/Firestore/AI will stay unconfigured in the CI APK unless provided via GOOGLE_SERVICES_JSON_BASE64."
           fi
 
           if [ -n "$AUTHORIZED_DEVICE_ID" ] || [ -n "$DEVICE_ACTIVATION_SECRET" ]; then
@@ -153,7 +160,8 @@ jobs:
             chmod +x ./gradlew
             GRADLE_CMD="./gradlew"
           fi
-          "$GRADLE_CMD" assembleDebug -PciVersionCode="$EFFECTIVE_CODE" --no-daemon --no-configuration-cache --stacktrace --console=plain 2>&1 | tee "$LOG"
+          "$GRADLE_CMD" :app:testDebugUnitTest --tests com.example.ExampleUnitTest --no-daemon --no-configuration-cache --console=plain 2>&1 | tee "$LOG"
+          "$GRADLE_CMD" assembleDebug -PciVersionCode="$EFFECTIVE_CODE" --no-daemon --no-configuration-cache --stacktrace --console=plain 2>&1 | tee -a "$LOG"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v6

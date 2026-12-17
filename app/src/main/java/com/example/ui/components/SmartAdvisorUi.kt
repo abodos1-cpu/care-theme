@@ -1,7 +1,9 @@
 package com.example.ui.components
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,7 +32,9 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeviceThermostat
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Edit
@@ -79,6 +83,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.advisor.AdvisorHealthEngine
+import com.example.data.advisor.AdvisorHealthEvaluation
+import com.example.data.advisor.AdvisorHealthLevel
 import com.example.data.advisor.SmartVehicleSpecsReport
 import com.example.data.advisor.VehicleVinDecoder
 import com.example.data.advisor.VinDecodedProfile
@@ -752,23 +759,33 @@ fun SmartVehicleAdvisorDialog(
     settings: CockpitSettings,
     obdSnapshot: ObdLiveSnapshot,
     advisorState: SmartAdvisorUiState,
+    overdueMaintenanceCount: Int = 0,
     onEditVinClick: () -> Unit,
     onOpenObdPicker: () -> Unit,
     onRefreshSpecsReport: () -> Unit,
     onAskQuestion: (String) -> Unit,
+    onClearChat: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val accent = LocalCockpitAccent.current
     val textColors = LocalCockpitTextColors.current
     var questionInput by rememberSaveable { mutableStateOf("") }
+    val dialogScrollState = rememberScrollState()
 
-    val quickPrompts = remember {
-        listOf(
-            "قيّم حالة سيارتي الحالية",
-            "ما أفضل زيت لمكينتي؟",
-            "هل حرارة المكينة والقير طبيعية؟",
-            "ما ضغط الكفرات الأنسب للطرق والبر؟"
+    val healthEval = remember(obdSnapshot, settings.vehicleVin, overdueMaintenanceCount) {
+        AdvisorHealthEngine.evaluate(
+            obd = obdSnapshot,
+            hasVehicleVin = settings.vehicleVin.isNotBlank(),
+            overdueMaintenanceCount = overdueMaintenanceCount
         )
+    }
+    val quickPrompts = healthEval.suggestedPromptsAr
+
+    LaunchedEffect(advisorState.chatMessages.size, advisorState.streamingReplyText.length) {
+        if (advisorState.chatMessages.isNotEmpty() || advisorState.streamingReplyText.isNotBlank()) {
+            dialogScrollState.animateScrollTo(dialogScrollState.maxValue)
+        }
     }
 
     Dialog(
@@ -885,9 +902,17 @@ fun SmartVehicleAdvisorDialog(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(dialogScrollState),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        // Proactive Live OBD2 / Maintenance Health Strip
+                        if (obdSnapshot.isConnected || healthEval.alertsAr.isNotEmpty()) {
+                            AdvisorLiveHealthStrip(
+                                obdSnapshot = obdSnapshot,
+                                evaluation = healthEval
+                            )
+                        }
+
                         // Always-visible accuracy & OBD2 disclaimer card
                         ObdAccuracyDisclaimerCard(
                             isObdConnected = obdSnapshot.isConnected,
@@ -1082,18 +1107,53 @@ fun SmartVehicleAdvisorDialog(
                             }
 
                             is AdvisorReportUiState.Success -> {
-                                AdvisorSpecsReportCards(report = reportState.report)
+                                AdvisorSpecsReportCards(
+                                    report = reportState.report,
+                                    onCopyReport = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        val formatted = AdvisorHealthEngine.formatReportForClipboard(reportState.report)
+                                        cm?.setPrimaryClip(ClipData.newPlainText("SmartAdvisorReport", formatted))
+                                        Toast.makeText(context, "تم نسخ تقرير المستشار الذكي ✓", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
                             }
                         }
 
                         HorizontalDivider(color = CockpitOutline.copy(alpha = 0.6f))
 
                         // Interactive Smart Advisor Q&A Section
-                        Text(
-                            text = "اسأل المستشار الذكي مباشرة",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = accent.primary
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "اسأل المستشار الذكي مباشرة",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = accent.primary
+                            )
+                            if (advisorState.chatMessages.isNotEmpty() && !advisorState.isChatLoading) {
+                                TextButton(
+                                    onClick = onClearChat,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("advisor_clear_chat_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "مسح المحادثة",
+                                        tint = textColors.secondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "مسح المحادثة",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = textColors.secondary
+                                    )
+                                }
+                            }
+                        }
 
                         Row(
                             modifier = Modifier
@@ -1231,7 +1291,160 @@ fun SmartVehicleAdvisorDialog(
 }
 
 @Composable
-private fun AdvisorSpecsReportCards(report: SmartVehicleSpecsReport) {
+private fun AdvisorLiveHealthStrip(
+    obdSnapshot: ObdLiveSnapshot,
+    evaluation: AdvisorHealthEvaluation
+) {
+    val textColors = LocalCockpitTextColors.current
+    val statusColor = when (evaluation.level) {
+        AdvisorHealthLevel.CRITICAL -> StatusCritical
+        AdvisorHealthLevel.CAUTION, AdvisorHealthLevel.NEEDS_VIN -> StatusCaution
+        AdvisorHealthLevel.OPTIMAL -> StatusOptimal
+    }
+
+    Surface(
+        color = statusColor.copy(alpha = 0.12f),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.48f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("advisor_live_health_strip")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = if (evaluation.level == AdvisorHealthLevel.OPTIMAL) {
+                        Icons.Rounded.Verified
+                    } else {
+                        Icons.Rounded.Warning
+                    },
+                    contentDescription = "تقييم الحالة الحية للسيارة",
+                    tint = statusColor,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = evaluation.headlineAr,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = statusColor
+                )
+            }
+
+            if (obdSnapshot.isConnected) {
+                val tpms = obdSnapshot.tpmsReading
+                val minPsi = tpms?.let {
+                    listOf(it.flPsi, it.frPsi, it.rlPsi, it.rrPsi).filter { p -> p > 0 }.minOrNull()
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    obdSnapshot.engineTempC?.let { temp ->
+                        LiveTelemetryChip(
+                            label = "المكينة",
+                            value = "$temp°C",
+                            tint = when {
+                                temp >= 105 -> StatusCritical
+                                temp >= 99 -> StatusCaution
+                                else -> StatusOptimal
+                            }
+                        )
+                    }
+                    obdSnapshot.gearboxTempC?.let { temp ->
+                        LiveTelemetryChip(
+                            label = "القير",
+                            value = "$temp°C",
+                            tint = when {
+                                temp >= 115 -> StatusCritical
+                                temp >= 102 -> StatusCaution
+                                else -> StatusOptimal
+                            }
+                        )
+                    }
+                    obdSnapshot.batteryVolts?.takeIf { it > 0f }?.let { volts ->
+                        LiveTelemetryChip(
+                            label = "البطارية",
+                            value = String.format(java.util.Locale.US, "%.1fV", volts),
+                            tint = when {
+                                volts < 11.8f || volts > 15.2f -> StatusCritical
+                                volts < 12.2f -> StatusCaution
+                                else -> StatusOptimal
+                            }
+                        )
+                    }
+                    minPsi?.let { psi ->
+                        LiveTelemetryChip(
+                            label = "أقل كفر",
+                            value = "$psi PSI",
+                            tint = when {
+                                psi < 26 -> StatusCritical
+                                psi < 30 -> StatusCaution
+                                else -> StatusOptimal
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (evaluation.alertsAr.size > 1) {
+                evaluation.alertsAr.drop(1).forEach { alert ->
+                    Text(
+                        text = "• $alert",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = textColors.primary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveTelemetryChip(
+    label: String,
+    value: String,
+    tint: Color
+) {
+    val textColors = LocalCockpitTextColors.current
+    Surface(
+        color = CockpitCardElevated,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.50f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = textColors.secondary
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.ExtraBold
+                ),
+                color = tint
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdvisorSpecsReportCards(
+    report: SmartVehicleSpecsReport,
+    onCopyReport: () -> Unit = {}
+) {
     val accent = LocalCockpitAccent.current
     val textColors = LocalCockpitTextColors.current
 
@@ -1249,7 +1462,7 @@ private fun AdvisorSpecsReportCards(report: SmartVehicleSpecsReport) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(Icons.Rounded.DirectionsCar, contentDescription = null, tint = accent.primary)
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = report.vehicleTitleAr,
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
@@ -1262,6 +1475,17 @@ private fun AdvisorSpecsReportCards(report: SmartVehicleSpecsReport) {
                                 color = textColors.primary
                             )
                         }
+                    }
+                    IconButton(
+                        onClick = onCopyReport,
+                        modifier = Modifier.testTag("advisor_copy_report_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = "نسخ التقرير الفني",
+                            tint = accent.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }

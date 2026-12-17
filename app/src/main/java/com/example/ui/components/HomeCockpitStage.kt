@@ -142,6 +142,8 @@ import com.example.data.preferences.maxScaleForMiddleWidget
 import com.example.data.preferences.normalizeOrderedKeys
 import com.example.data.preferences.resolveDefaultMiddleWidgetPosition
 import com.example.data.preferences.resolveHudGlassColor
+import com.example.data.advisor.AdvisorHealthEngine
+import com.example.data.advisor.AdvisorHealthLevel
 import com.example.data.weather.WeatherUiState
 import com.example.data.update.ApkDownloadResult
 import com.example.data.update.ApkInstallUiState
@@ -151,6 +153,7 @@ import com.example.ui.AppUpdateUiBundle
 import com.example.ui.CockpitDestination
 import com.example.ui.CockpitUiState
 import com.example.ui.MaintenanceReminderBanner
+import com.example.ui.MaintenanceStatusLevel
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.CockpitCard
 import com.example.ui.theme.CockpitCardElevated
@@ -159,6 +162,7 @@ import com.example.ui.theme.LocalCockpitAccent
 import com.example.ui.theme.LocalCockpitTextColors
 import com.example.ui.theme.LocalCockpitUiStyle
 import com.example.ui.theme.ObsidianBlack
+import com.example.ui.theme.StatusCaution
 import com.example.ui.theme.StatusCritical
 import com.example.ui.theme.StatusOptimal
 import com.example.ui.theme.ThemeDecoratedIcon
@@ -522,16 +526,35 @@ fun HomeCockpitStage(
                                                 modifier = Modifier.fillMaxSize()
                                             )
 
-                                            "smart_advisor" -> SmartAdvisorShortcutWidget(
-                                                glassColor = glassColor,
-                                                hudBackgroundAlpha = hudAlpha,
-                                                hasVehicleVin = settings.vehicleVin.isNotBlank(),
-                                                middleBarScale = middleScale,
-                                                scale = liveSlotScale,
-                                                availableWidth = slotW,
-                                                availableHeight = slotH,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
+                                            "smart_advisor" -> {
+                                                val overdueCount = remember(state.maintenanceCards) {
+                                                    state.maintenanceCards.count {
+                                                        it.statusLevel == MaintenanceStatusLevel.CRITICAL
+                                                    }
+                                                }
+                                                val advisorHealth = remember(
+                                                    state.obdSnapshot,
+                                                    settings.vehicleVin,
+                                                    overdueCount
+                                                ) {
+                                                    AdvisorHealthEngine.evaluate(
+                                                        obd = state.obdSnapshot,
+                                                        hasVehicleVin = settings.vehicleVin.isNotBlank(),
+                                                        overdueMaintenanceCount = overdueCount
+                                                    )
+                                                }
+                                                SmartAdvisorShortcutWidget(
+                                                    glassColor = glassColor,
+                                                    hudBackgroundAlpha = hudAlpha,
+                                                    healthLevel = advisorHealth.level,
+                                                    isObdConnected = state.obdSnapshot.isConnected,
+                                                    middleBarScale = middleScale,
+                                                    scale = liveSlotScale,
+                                                    availableWidth = slotW,
+                                                    availableHeight = slotH,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1875,7 +1898,8 @@ private fun ThemesShortcutWidget(
 private fun SmartAdvisorShortcutWidget(
     glassColor: Color,
     hudBackgroundAlpha: Float,
-    hasVehicleVin: Boolean,
+    healthLevel: AdvisorHealthLevel,
+    isObdConnected: Boolean,
     middleBarScale: Float = 1.0f,
     scale: Float = 0.90f,
     availableWidth: Dp = 118.dp,
@@ -1888,6 +1912,21 @@ private fun SmartAdvisorShortcutWidget(
     val cardShape = uiStyle.cardShape(compact = true)
     val sScale = clampMiddleWidgetScale(scale, "smart_advisor")
     val mScale = middleBarScale.coerceIn(0.80f, 1.30f)
+
+    val statusDotColor: Color? = when (healthLevel) {
+        AdvisorHealthLevel.CRITICAL -> StatusCritical
+        AdvisorHealthLevel.CAUTION, AdvisorHealthLevel.NEEDS_VIN -> StatusCaution
+        AdvisorHealthLevel.OPTIMAL -> if (isObdConnected) StatusOptimal else null
+    }
+    val borderColor = when (healthLevel) {
+        AdvisorHealthLevel.CRITICAL -> StatusCritical.copy(alpha = 0.88f)
+        AdvisorHealthLevel.CAUTION -> StatusCaution.copy(alpha = 0.78f)
+        else -> middleAccent.copy(alpha = 0.62f)
+    }
+    val iconTint = when (healthLevel) {
+        AdvisorHealthLevel.CRITICAL -> StatusCritical
+        else -> middleAccent
+    }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Box(
@@ -1911,7 +1950,7 @@ private fun SmartAdvisorShortcutWidget(
                 shape = cardShape,
                 border = BorderStroke(
                     width = (uiStyle.borderWidthDp * eff.coerceIn(0.6f, 1.8f)).dp,
-                    color = middleAccent.copy(alpha = 0.62f)
+                    color = borderColor
                 )
             ) {
                 Row(
@@ -1919,8 +1958,8 @@ private fun SmartAdvisorShortcutWidget(
                         .fillMaxSize()
                         .themeSurfaceDecorator(
                             mode = uiStyle.surfaceDecoratorMode,
-                            highlightColor = middleAccent,
-                            isActive = false
+                            highlightColor = iconTint,
+                            isActive = healthLevel == AdvisorHealthLevel.CRITICAL
                         )
                         .padding(horizontal = hPad, vertical = vPad),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1930,18 +1969,18 @@ private fun SmartAdvisorShortcutWidget(
                         ThemeDecoratedIcon(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = "المستشار الذكي — اسحب لتغيير المكان أو اضغط للفتح",
-                            tint = middleAccent,
+                            tint = iconTint,
                             badgeMode = uiStyle.iconBadgeMode,
                             iconSize = iconSize,
                             containerSize = badgeSize
                         )
-                        if (!hasVehicleVin) {
+                        if (statusDotColor != null) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .size(dotSize)
                                     .clip(CircleShape)
-                                    .background(Color(0xFFF59E0B))
+                                    .background(statusDotColor)
                             )
                         }
                     }

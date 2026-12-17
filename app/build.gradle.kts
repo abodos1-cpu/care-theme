@@ -20,6 +20,14 @@ android {
     versionCode = ciVersionCode ?: 15
     versionName = "3.3"
 
+    val googleServicesFile = file("google-services.json")
+    val hasDefaultWebClientId =
+      googleServicesFile.exists() &&
+        Regex("\"client_type\"\\s*:\\s*3").containsMatchIn(googleServicesFile.readText())
+    if (!hasDefaultWebClientId) {
+      resValue("string", "default_web_client_id", "")
+    }
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
