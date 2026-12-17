@@ -128,7 +128,7 @@ jobs:
         run: |
           set -eo pipefail
           LOG=/tmp/gradle_build.log
-          trap 'MSG=$(grep -iE "^FAILURE:|What went wrong:|Caused by:|(^|[[:space:]])e: |^ERROR:|Exception" "$LOG" 2>/dev/null | head -n 10 | tr "\n" " "); [ -z "$MSG" ] && MSG=$(tail -n 12 "$LOG" 2>/dev/null | tr "\n" " "); echo "::error title=Gradle Build Failed::$MSG"' ERR
+          trap 'MSG=$(grep -A 4 -iE "^FAILURE:|What went wrong:|Caused by:|(^|[[:space:]])e: |^ERROR:|Exception" "$LOG" 2>/dev/null | head -n 16 | tr "\n" " "); [ -z "$MSG" ] && MSG=$(tail -n 15 "$LOG" 2>/dev/null | tr "\n" " "); echo "::error title=Gradle Build Failed::$MSG"' ERR
 
           if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             if printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n\t ' | base64 -d > app/google-services.json 2>/dev/null \
