@@ -36,11 +36,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import com.example.ui.theme.CockpitCardElevated
 import com.example.ui.theme.CockpitOutline
 import com.example.ui.theme.LocalCockpitAccent
 import com.example.ui.theme.LocalCockpitTextColors
 import com.example.ui.theme.ObsidianBlack
+import com.example.ui.theme.StatusOptimal
 
 @Composable
 internal fun SettingsNavigationHeader(
@@ -49,6 +52,7 @@ internal fun SettingsNavigationHeader(
     activeMainTab: SettingsMainTab,
     activeSubTab: SettingsSubTab,
     cardGlassColor: Color,
+    hasUpdateAvailable: Boolean = false,
     onSelectMainTab: (SettingsMainTab) -> Unit,
     onSelectSubTab: (SettingsSubTab) -> Unit,
     modifier: Modifier = Modifier
@@ -162,53 +166,63 @@ internal fun SettingsNavigationHeader(
                                     color = if (selected) ObsidianBlack else textColors.heading,
                                     maxLines = 1
                                 )
+                                if (tab == SettingsMainTab.LAUNCHER_UPDATES && hasUpdateAvailable) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(if (selected) ObsidianBlack else StatusOptimal)
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                // 3. Level 2 — Sub-Tabs inside the Selected Main Tab
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .testTag("settings_sub_tabs_row"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    subTabs.forEach { subTab ->
-                        val selected = subTab == activeSubTab
-                        Surface(
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onSelectSubTab(subTab) }
-                                .testTag("settings_sub_tab_${subTab.id}"),
-                            color = if (selected) accent.primarySoft else CockpitCardElevated.copy(alpha = 0.65f),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) accent.primary else CockpitOutline.copy(alpha = 0.75f)
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                // 3. Level 2 — Sub-Tabs inside the Selected Main Tab (only when > 1 sub-tab)
+                if (subTabs.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .testTag("settings_sub_tabs_row"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        subTabs.forEach { subTab ->
+                            val selected = subTab == activeSubTab
+                            Surface(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelectSubTab(subTab) }
+                                    .testTag("settings_sub_tab_${subTab.id}"),
+                                color = if (selected) accent.primarySoft else CockpitCardElevated.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) accent.primary else CockpitOutline.copy(alpha = 0.75f)
+                                )
                             ) {
-                                Icon(
-                                    imageVector = subTab.icon,
-                                    contentDescription = subTab.titleAr,
-                                    tint = if (selected) accent.primary else textColors.secondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = subTab.titleAr,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
-                                    ),
-                                    color = if (selected) accent.primary else textColors.primary,
-                                    maxLines = 1
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = subTab.icon,
+                                        contentDescription = subTab.titleAr,
+                                        tint = if (selected) accent.primary else textColors.secondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = subTab.titleAr,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
+                                        ),
+                                        color = if (selected) accent.primary else textColors.primary,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -281,7 +295,11 @@ internal fun SettingsSearchResultCard(
                     border = BorderStroke(0.8.dp, CockpitOutline)
                 ) {
                     Text(
-                        text = "${entry.mainTab.titleAr}  ‹  ${entry.subTab.titleAr}",
+                        text = if (entry.mainTab.titleAr == entry.subTab.titleAr) {
+                            entry.mainTab.titleAr
+                        } else {
+                            "${entry.mainTab.titleAr}  ‹  ${entry.subTab.titleAr}"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = accent.primary,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)

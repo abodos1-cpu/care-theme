@@ -107,6 +107,8 @@ object AppUpdateInstaller {
             } catch (t: Throwable) {
                 runCatching { session.abandon() }
                 throw t
+            } finally {
+                runCatching { session.close() }
             }
         }
     }
@@ -126,6 +128,27 @@ object AppUpdateInstaller {
             val contentUri = FileProvider.getUriForFile(appContext, authority, apkFile)
             val uriClipData = ClipData.newRawUri("car-launcher.apk", contentUri)
 
+            fun grantReadToResolvers(targetIntent: Intent) {
+                runCatching {
+                    val handlers = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        appContext.packageManager.queryIntentActivities(
+                            targetIntent,
+                            PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+                        )
+                    } else {
+                        appContext.packageManager.queryIntentActivities(targetIntent, PackageManager.MATCH_DEFAULT_ONLY)
+                    }
+                    handlers.forEach { info ->
+                        val pkg = info.activityInfo?.packageName
+                        if (!pkg.isNullOrBlank()) {
+                            runCatching {
+                                appContext.grantUriPermission(pkg, contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                        }
+                    }
+                }
+            }
+
             fun buildViewIntent(newTask: Boolean): Intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(contentUri, APK_MIME_TYPE)
                 clipData = uriClipData
@@ -133,8 +156,11 @@ object AppUpdateInstaller {
                 if (newTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
 
+            val probeViewIntent = buildViewIntent(newTask = false)
+            grantReadToResolvers(probeViewIntent)
+
             if (launchContext is Activity) {
-                if (runCatching { launchContext.startActivity(buildViewIntent(newTask = false)) }.isSuccess) {
+                if (runCatching { launchContext.startActivity(probeViewIntent) }.isSuccess) {
                     return@runCatching
                 }
             }
@@ -150,8 +176,11 @@ object AppUpdateInstaller {
                 putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
             }
 
+            val probeLegacyIntent = buildLegacyIntent(newTask = false)
+            grantReadToResolvers(probeLegacyIntent)
+
             if (launchContext is Activity) {
-                if (runCatching { launchContext.startActivity(buildLegacyIntent(newTask = false)) }.isSuccess) {
+                if (runCatching { launchContext.startActivity(probeLegacyIntent) }.isSuccess) {
                     return@runCatching
                 }
             }
@@ -184,21 +213,46 @@ object AppUpdateInstaller {
         if (scheme != null && scheme.equals("file", ignoreCase = true)) {
             return false
         }
+        val pm = context.packageManager
         val resolveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.packageManager.resolveActivity(
-                intent,
-                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
-            )
+            pm.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(0L))
+                ?: pm.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
         } else {
             @Suppress("DEPRECATION")
-            context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
-        } ?: return false
+            pm.resolveActivity(intent, 0)
+                ?: pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        }
 
-        val activityInfo = resolveInfo.activityInfo ?: return false
-        val pkgName = activityInfo.packageName?.trim() ?: return false
-        if (pkgName.isEmpty()) return false
-        val appFlags = activityInfo.applicationInfo?.flags ?: 0
-        return (appFlags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+        val activityInfo = resolveInfo?.activityInfo
+        if (activityInfo != null) {
+            val pkgName = activityInfo.packageName?.trim().orEmpty()
+            if (pkgName.isNotEmpty()) {
+                val appFlags = activityInfo.applicationInfo?.flags ?: 0
+                if ((appFlags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0) {
+                    return true
+                }
+            }
+        }
+
+        // Fallback for explicit system installer component intents restricted by package visibility
+        val explicitPkg = intent.component?.packageName?.trim()
+            ?: intent.`package`?.trim()
+        if (!explicitPkg.isNullOrEmpty()) {
+            val appInfo = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getApplicationInfo(explicitPkg, PackageManager.ApplicationInfoFlags.of(0L))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getApplicationInfo(explicitPkg, 0)
+                }
+            }.getOrNull()
+            if (appInfo != null &&
+                (appInfo.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+            ) {
+                return true
+            }
+        }
+        return false
     }
 
     suspend fun exportApkToDownloads(

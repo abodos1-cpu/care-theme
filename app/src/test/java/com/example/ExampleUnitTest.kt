@@ -1307,16 +1307,24 @@ class ExampleUnitTest {
 
     @Test
     fun settingsCatalog_hasStructuredSubTabsForEveryMainTabAndAccurateSearch() {
-        // Every main tab must have at least 3 organized sub-tabs
+        // 7 top-level tabs: LAUNCHER_UPDATES opens directly in 1 tap; the other 6 group >= 3 sub-tabs each
         val mainTabs = com.example.ui.screens.SettingsMainTab.entries
-        assertEquals(6, mainTabs.size)
-        mainTabs.forEach { tab ->
+        assertEquals(7, mainTabs.size)
+        assertTrue(mainTabs.contains(com.example.ui.screens.SettingsMainTab.LAUNCHER_UPDATES))
+        assertEquals(1, com.example.ui.screens.SettingsMainTab.LAUNCHER_UPDATES.subTabs().size)
+        mainTabs.filter { it != com.example.ui.screens.SettingsMainTab.LAUNCHER_UPDATES }.forEach { tab ->
             assertTrue("Expected >= 3 sub-tabs for ${tab.id}", tab.subTabs().size >= 3)
         }
 
         // Every sub-tab should be discoverable through the search catalog
         val catalogSubTabs = com.example.ui.screens.SettingsSearchCatalog.entries.map { it.subTab }.toSet()
         assertEquals(com.example.ui.screens.SettingsSubTab.entries.toSet(), catalogSubTabs)
+
+        // Direct search for launcher & updates maps to top-level LAUNCHER_UPDATES tab
+        val launcherResults = com.example.ui.screens.SettingsSearchCatalog.search("تحديث")
+        assertTrue(launcherResults.any { it.mainTab == com.example.ui.screens.SettingsMainTab.LAUNCHER_UPDATES })
+        val homeResults = com.example.ui.screens.SettingsSearchCatalog.search("لانشر")
+        assertTrue(homeResults.any { it.mainTab == com.example.ui.screens.SettingsMainTab.LAUNCHER_UPDATES })
 
         // Arabic normalization & English keyword search tests
         val vinResults = com.example.ui.screens.SettingsSearchCatalog.search("شاصي")

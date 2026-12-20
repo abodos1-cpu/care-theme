@@ -1802,6 +1802,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         }
         if (!AppUpdateInstaller.canRequestPackageInstalls(appCtx)) {
             apkInstallStateFlow.value = ApkInstallUiState.NeedsInstallPermission(readyApk)
+            AppUpdateInstaller.openUnknownSourcesSettings(resolveLaunchContext())
             return
         }
         apkInstallStateFlow.value = ApkInstallUiState.Installing(readyApk)
@@ -1815,7 +1816,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             if (sessionResult.isSuccess) {
                 installSessionWatchdogJob?.cancel()
                 installSessionWatchdogJob = viewModelScope.launch {
-                    delay(5_000L)
+                    delay(3_000L)
                     val cur = apkInstallStateFlow.value
                     if (cur is ApkInstallUiState.Installing && cur.readyApk.apkFile == readyApk.apkFile) {
                         val fallback = AppUpdateInstaller.installViaFileProviderIntent(

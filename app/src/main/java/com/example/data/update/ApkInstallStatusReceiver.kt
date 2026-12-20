@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 
 object ApkInstallStatusBus {
     private val _events = MutableSharedFlow<Intent>(
-        replay = 2,
+        replay = 0,
         extraBufferCapacity = 16
     )
     val events: SharedFlow<Intent> = _events.asSharedFlow()

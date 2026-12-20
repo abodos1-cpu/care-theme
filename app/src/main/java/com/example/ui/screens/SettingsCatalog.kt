@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.TextFormat
 import androidx.compose.material.icons.rounded.Tune
@@ -34,6 +35,11 @@ enum class SettingsMainTab(
         id = "vehicle_smart",
         titleAr = "السيارة والذكي",
         icon = Icons.Rounded.DirectionsCar
+    ),
+    LAUNCHER_UPDATES(
+        id = "launcher_updates",
+        titleAr = "اللانشر والتحديثات",
+        icon = Icons.Rounded.SystemUpdate
     ),
     THEMES_WALLPAPERS(
         id = "themes_wallpapers",
@@ -191,9 +197,9 @@ enum class SettingsSubTab(
     ),
     LAUNCHER_UPDATES(
         id = "launcher_updates",
-        parent = SettingsMainTab.ALERTS_SYSTEM,
+        parent = SettingsMainTab.LAUNCHER_UPDATES,
         titleAr = "اللانشر والتحديثات",
-        icon = Icons.Rounded.Home
+        icon = Icons.Rounded.SystemUpdate
     ),
     PROTECTION_LICENSE(
         id = "protection_license",
@@ -400,12 +406,12 @@ object SettingsSearchCatalog {
         ),
         SettingsSearchEntry(
             id = "launcher_and_updates",
-            titleAr = "الشاشة الرئيسية (اللانشر) والتحديث التلقائي",
-            subtitleAr = "تعيين التطبيق كشاشة رئيسية للسيارة والعودة للأصلية وتحديث النسخة",
-            mainTab = SettingsMainTab.ALERTS_SYSTEM,
+            titleAr = "الشاشة الرئيسية (اللانشر) والتحديث المباشر",
+            subtitleAr = "تعيين التطبيق كشاشة رئيسية للسيارة وتنزيل وتثبيت التحديثات مباشرة بضغطة زر",
+            mainTab = SettingsMainTab.LAUNCHER_UPDATES,
             subTab = SettingsSubTab.LAUNCHER_UPDATES,
-            icon = Icons.Rounded.Home,
-            keywords = listOf("لانشر", "رئيسية", "هوم", "أصلية", "تحديث", "تحديثات", "إصدار", "تنزيل", "launcher", "home", "update", "apk")
+            icon = Icons.Rounded.SystemUpdate,
+            keywords = listOf("لانشر", "رئيسية", "هوم", "أصلية", "تحديث", "تحديثات", "إصدار", "تنزيل", "تثبيت", "launcher", "home", "update", "apk")
         ),
         SettingsSearchEntry(
             id = "protection_and_license",

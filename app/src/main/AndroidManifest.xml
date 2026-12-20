@@ -62,6 +62,9 @@
             <action android:name="android.intent.action.INSTALL_PACKAGE" />
             <data android:scheme="content" />
         </intent>
+        <intent>
+            <action android:name="android.content.pm.action.CONFIRM_INSTALL" />
+        </intent>
     </queries>
 
     <application

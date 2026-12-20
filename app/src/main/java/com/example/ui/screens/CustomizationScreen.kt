@@ -264,6 +264,11 @@ fun CustomizationScreen(
     LaunchedEffect(activeMainTab, activeSubTab, searchQuery) {
         listState.scrollToItem(0)
     }
+    LaunchedEffect(activeMainTab) {
+        if (activeMainTab == SettingsMainTab.LAUNCHER_UPDATES && appUpdateState is UpdateCheckState.Idle) {
+            onCheckUpdatesOnly()
+        }
+    }
 
     Column(
         modifier = modifier
@@ -278,6 +283,7 @@ fun CustomizationScreen(
             activeMainTab = activeMainTab,
             activeSubTab = activeSubTab,
             cardGlassColor = cardGlassColor,
+            hasUpdateAvailable = appUpdateState is UpdateCheckState.UpdateAvailable,
             onSelectMainTab = { tab ->
                 activeMainTab = tab
                 onSelectSection(
