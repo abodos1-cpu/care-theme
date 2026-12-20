@@ -290,7 +290,8 @@ val DEFAULT_HOME_MIDDLE_WIDGETS_ORDER = listOf(
     "speedometer",
     "vehicle_badge",
     "themes_4k",
-    "smart_advisor"
+    "smart_advisor",
+    "road_hazard_quick"
 )
 
 val DEFAULT_TOP_BAR_ICONS_ORDER = listOf(
@@ -326,6 +327,7 @@ fun resolveDefaultMiddleWidgetPosition(widgetKey: String, isWide: Boolean): Pair
             "vehicle_badge" -> 0.11f to 0.08f
             "themes_4k" -> 0.10f to 0.25f
             "smart_advisor" -> 0.10f to 0.40f
+            "road_hazard_quick" -> 0.10f to 0.54f
             "weather_widget" -> 0.46f to 0.16f
             "vehicle_hero" -> 0.45f to 0.60f
             "speedometer" -> 0.83f to 0.50f
@@ -337,6 +339,7 @@ fun resolveDefaultMiddleWidgetPosition(widgetKey: String, isWide: Boolean): Pair
             "vehicle_badge" -> 0.21f to 0.06f
             "themes_4k" -> 0.19f to 0.16f
             "smart_advisor" -> 0.19f to 0.26f
+            "road_hazard_quick" -> 0.19f to 0.36f
             "weather_widget" -> 0.68f to 0.11f
             "vehicle_hero" -> 0.50f to 0.46f
             "prayer_qibla" -> 0.25f to 0.81f
@@ -482,6 +485,7 @@ data class CockpitSettings(
     val showHomeVehicleBadge: Boolean = true,
     val showHomeThemesShortcut: Boolean = true,
     val showHomeSmartAdvisor: Boolean = true,
+    val showHomeRoadHazardButton: Boolean = true,
     val showHomeTripMeter: Boolean = true,
     val homeCarScale: Float = 1.04f,
     val homePrayerScale: Float = 0.88f,
@@ -489,6 +493,7 @@ data class CockpitSettings(
     val homeVehicleBadgeScale: Float = 1.0f,
     val homeThemesShortcutScale: Float = 1.0f,
     val homeSmartAdvisorScale: Float = 0.90f,
+    val homeRoadHazardScale: Float = 0.90f,
     val showTileEngineTemp: Boolean = true,
     val showTileGearboxTemp: Boolean = true,
     val showTileTirePressure: Boolean = true,
@@ -556,7 +561,11 @@ data class CockpitSettings(
     val vehicleVinVerifiedByObd: Boolean = false,
     val vinPromptInitialShown: Boolean = false,
     val vinLastReminderDayKey: String = "",
-    val smartAdvisorCachedReportJson: String = ""
+    val smartAdvisorCachedReportJson: String = "",
+    val roadHazardAlertsEnabled: Boolean = true,
+    val roadHazardVoiceEnabled: Boolean = true,
+    val roadHazardBackOffsetEnabled: Boolean = true,
+    val roadHazardShockDetectionEnabled: Boolean = false
 )
 
 class CockpitPreferencesRepository(private val context: Context) {
@@ -612,6 +621,7 @@ class CockpitPreferencesRepository(private val context: Context) {
         val SHOW_HOME_VEHICLE_BADGE = booleanPreferencesKey("show_home_vehicle_badge")
         val SHOW_HOME_THEMES_SHORTCUT = booleanPreferencesKey("show_home_themes_shortcut")
         val SHOW_HOME_SMART_ADVISOR = booleanPreferencesKey("show_home_smart_advisor")
+        val SHOW_HOME_ROAD_HAZARD = booleanPreferencesKey("show_home_road_hazard")
         val SHOW_HOME_TRIP_METER = booleanPreferencesKey("show_home_trip_meter")
         val HOME_CAR_SCALE = floatPreferencesKey("home_car_scale")
         val HOME_PRAYER_SCALE = floatPreferencesKey("home_prayer_scale")
@@ -619,6 +629,7 @@ class CockpitPreferencesRepository(private val context: Context) {
         val HOME_VEHICLE_BADGE_SCALE = floatPreferencesKey("home_vehicle_badge_scale")
         val HOME_THEMES_SHORTCUT_SCALE = floatPreferencesKey("home_themes_shortcut_scale")
         val HOME_SMART_ADVISOR_SCALE = floatPreferencesKey("home_smart_advisor_scale")
+        val HOME_ROAD_HAZARD_SCALE = floatPreferencesKey("home_road_hazard_scale")
         val POS_CAR_X = floatPreferencesKey("pos_car_x")
         val POS_CAR_Y = floatPreferencesKey("pos_car_y")
         val POS_SPEED_X = floatPreferencesKey("pos_speed_x")
@@ -633,6 +644,8 @@ class CockpitPreferencesRepository(private val context: Context) {
         val POS_THEMES_4K_Y = floatPreferencesKey("pos_themes_4k_y")
         val POS_SMART_ADVISOR_X = floatPreferencesKey("pos_smart_advisor_x")
         val POS_SMART_ADVISOR_Y = floatPreferencesKey("pos_smart_advisor_y")
+        val POS_ROAD_HAZARD_X = floatPreferencesKey("pos_road_hazard_x")
+        val POS_ROAD_HAZARD_Y = floatPreferencesKey("pos_road_hazard_y")
         val SHOW_TILE_ENGINE_TEMP = booleanPreferencesKey("show_tile_engine_temp")
         val SHOW_TILE_GEARBOX_TEMP = booleanPreferencesKey("show_tile_gearbox_temp")
         val SHOW_TILE_TIRE_PRESSURE = booleanPreferencesKey("show_tile_tire_pressure")
@@ -701,6 +714,10 @@ class CockpitPreferencesRepository(private val context: Context) {
         val VIN_PROMPT_INITIAL_SHOWN = booleanPreferencesKey("vin_prompt_initial_shown")
         val VIN_LAST_REMINDER_DAY_KEY = stringPreferencesKey("vin_last_reminder_day_key")
         val SMART_ADVISOR_CACHED_REPORT_JSON = stringPreferencesKey("smart_advisor_cached_report_json")
+        val ROAD_HAZARD_ALERTS_ENABLED = booleanPreferencesKey("road_hazard_alerts_enabled")
+        val ROAD_HAZARD_VOICE_ENABLED = booleanPreferencesKey("road_hazard_voice_enabled")
+        val ROAD_HAZARD_BACK_OFFSET_ENABLED = booleanPreferencesKey("road_hazard_back_offset_enabled")
+        val ROAD_HAZARD_SHOCK_DETECTION_ENABLED = booleanPreferencesKey("road_hazard_shock_detection_enabled")
     }
 
     val settingsFlow: Flow<CockpitSettings> = context.cockpitDataStore.data
@@ -800,6 +817,11 @@ class CockpitPreferencesRepository(private val context: Context) {
             if (saX != null && saY != null) {
                 put("smart_advisor", clampFreeWidgetOffsetFrac(saX) to clampFreeWidgetOffsetFrac(saY))
             }
+            val rhX = prefs[Keys.POS_ROAD_HAZARD_X]
+            val rhY = prefs[Keys.POS_ROAD_HAZARD_Y]
+            if (rhX != null && rhY != null) {
+                put("road_hazard_quick", clampFreeWidgetOffsetFrac(rhX) to clampFreeWidgetOffsetFrac(rhY))
+            }
         }
 
         CockpitSettings(
@@ -859,6 +881,7 @@ class CockpitPreferencesRepository(private val context: Context) {
             showHomeVehicleBadge = prefs[Keys.SHOW_HOME_VEHICLE_BADGE] ?: true,
             showHomeThemesShortcut = prefs[Keys.SHOW_HOME_THEMES_SHORTCUT] ?: true,
             showHomeSmartAdvisor = prefs[Keys.SHOW_HOME_SMART_ADVISOR] ?: true,
+            showHomeRoadHazardButton = prefs[Keys.SHOW_HOME_ROAD_HAZARD] ?: true,
             showHomeTripMeter = prefs[Keys.SHOW_HOME_TRIP_METER] ?: true,
             homeCarScale = clampMiddleWidgetScale(prefs[Keys.HOME_CAR_SCALE] ?: 1.04f, "vehicle_hero"),
             homePrayerScale = clampMiddleWidgetScale(prefs[Keys.HOME_PRAYER_SCALE] ?: 0.88f, "prayer_qibla"),
@@ -866,6 +889,7 @@ class CockpitPreferencesRepository(private val context: Context) {
             homeVehicleBadgeScale = clampMiddleWidgetScale(prefs[Keys.HOME_VEHICLE_BADGE_SCALE] ?: 1.0f, "vehicle_badge"),
             homeThemesShortcutScale = clampMiddleWidgetScale(prefs[Keys.HOME_THEMES_SHORTCUT_SCALE] ?: 1.0f, "themes_4k"),
             homeSmartAdvisorScale = clampMiddleWidgetScale(prefs[Keys.HOME_SMART_ADVISOR_SCALE] ?: 0.90f, "smart_advisor"),
+            homeRoadHazardScale = clampMiddleWidgetScale(prefs[Keys.HOME_ROAD_HAZARD_SCALE] ?: 0.90f, "road_hazard_quick"),
             showTileEngineTemp = prefs[Keys.SHOW_TILE_ENGINE_TEMP] ?: true,
             showTileGearboxTemp = prefs[Keys.SHOW_TILE_GEARBOX_TEMP] ?: true,
             showTileTirePressure = prefs[Keys.SHOW_TILE_TIRE_PRESSURE] ?: true,
@@ -947,7 +971,11 @@ class CockpitPreferencesRepository(private val context: Context) {
             vehicleVinVerifiedByObd = prefs[Keys.VEHICLE_VIN_VERIFIED_OBD] ?: false,
             vinPromptInitialShown = prefs[Keys.VIN_PROMPT_INITIAL_SHOWN] ?: false,
             vinLastReminderDayKey = prefs[Keys.VIN_LAST_REMINDER_DAY_KEY].orEmpty().trim().take(16),
-            smartAdvisorCachedReportJson = prefs[Keys.SMART_ADVISOR_CACHED_REPORT_JSON].orEmpty().take(32_768)
+            smartAdvisorCachedReportJson = prefs[Keys.SMART_ADVISOR_CACHED_REPORT_JSON].orEmpty().take(32_768),
+            roadHazardAlertsEnabled = prefs[Keys.ROAD_HAZARD_ALERTS_ENABLED] ?: true,
+            roadHazardVoiceEnabled = prefs[Keys.ROAD_HAZARD_VOICE_ENABLED] ?: true,
+            roadHazardBackOffsetEnabled = prefs[Keys.ROAD_HAZARD_BACK_OFFSET_ENABLED] ?: true,
+            roadHazardShockDetectionEnabled = prefs[Keys.ROAD_HAZARD_SHOCK_DETECTION_ENABLED] ?: false
         )
     }
 
@@ -1203,6 +1231,7 @@ class CockpitPreferencesRepository(private val context: Context) {
             "vehicle_badge" -> updatePrefs { it[Keys.HOME_VEHICLE_BADGE_SCALE] = clampMiddleWidgetScale(scale, "vehicle_badge") }
             "themes_4k" -> updatePrefs { it[Keys.HOME_THEMES_SHORTCUT_SCALE] = clampMiddleWidgetScale(scale, "themes_4k") }
             "smart_advisor" -> updatePrefs { it[Keys.HOME_SMART_ADVISOR_SCALE] = clampMiddleWidgetScale(scale, "smart_advisor") }
+            "road_hazard_quick" -> updatePrefs { it[Keys.HOME_ROAD_HAZARD_SCALE] = clampMiddleWidgetScale(scale, "road_hazard_quick") }
         }
     }
 
@@ -1238,6 +1267,10 @@ class CockpitPreferencesRepository(private val context: Context) {
                 "smart_advisor" -> {
                     prefs[Keys.POS_SMART_ADVISOR_X] = sx
                     prefs[Keys.POS_SMART_ADVISOR_Y] = sy
+                }
+                "road_hazard_quick" -> {
+                    prefs[Keys.POS_ROAD_HAZARD_X] = sx
+                    prefs[Keys.POS_ROAD_HAZARD_Y] = sy
                 }
             }
             val current = prefs[Keys.HOME_MIDDLE_WIDGETS_ORDER]?.split(",") ?: DEFAULT_HOME_MIDDLE_WIDGETS_ORDER
@@ -1277,6 +1310,11 @@ class CockpitPreferencesRepository(private val context: Context) {
                     prefs.remove(Keys.POS_SMART_ADVISOR_Y)
                     prefs[Keys.HOME_SMART_ADVISOR_SCALE] = 0.90f
                 }
+                "road_hazard_quick" -> {
+                    prefs.remove(Keys.POS_ROAD_HAZARD_X)
+                    prefs.remove(Keys.POS_ROAD_HAZARD_Y)
+                    prefs[Keys.HOME_ROAD_HAZARD_SCALE] = 0.90f
+                }
             }
         }
     }
@@ -1298,6 +1336,7 @@ class CockpitPreferencesRepository(private val context: Context) {
                 "vehicle_badge" -> prefs[Keys.SHOW_HOME_VEHICLE_BADGE] = visible
                 "themes_4k" -> prefs[Keys.SHOW_HOME_THEMES_SHORTCUT] = visible
                 "smart_advisor" -> prefs[Keys.SHOW_HOME_SMART_ADVISOR] = visible
+                "road_hazard_quick" -> prefs[Keys.SHOW_HOME_ROAD_HAZARD] = visible
                 "trip_meter" -> prefs[Keys.SHOW_HOME_TRIP_METER] = visible
                 "tile_engine_temp" -> prefs[Keys.SHOW_TILE_ENGINE_TEMP] = visible
                 "tile_gearbox_temp" -> prefs[Keys.SHOW_TILE_GEARBOX_TEMP] = visible
@@ -1342,6 +1381,8 @@ class CockpitPreferencesRepository(private val context: Context) {
             prefs.remove(Keys.POS_THEMES_4K_Y)
             prefs.remove(Keys.POS_SMART_ADVISOR_X)
             prefs.remove(Keys.POS_SMART_ADVISOR_Y)
+            prefs.remove(Keys.POS_ROAD_HAZARD_X)
+            prefs.remove(Keys.POS_ROAD_HAZARD_Y)
             prefs[Keys.SHOW_HOME_VEHICLE_HERO] = true
             prefs[Keys.SHOW_HOME_SPEEDOMETER] = true
             prefs[Keys.SHOW_HOME_PRAYER_WIDGET] = true
@@ -1349,6 +1390,7 @@ class CockpitPreferencesRepository(private val context: Context) {
             prefs[Keys.SHOW_HOME_VEHICLE_BADGE] = true
             prefs[Keys.SHOW_HOME_THEMES_SHORTCUT] = true
             prefs[Keys.SHOW_HOME_SMART_ADVISOR] = true
+            prefs[Keys.SHOW_HOME_ROAD_HAZARD] = true
             prefs[Keys.SHOW_HOME_TRIP_METER] = true
             prefs[Keys.HOME_CAR_SCALE] = 1.04f
             prefs[Keys.HOME_PRAYER_SCALE] = 0.88f
@@ -1356,6 +1398,7 @@ class CockpitPreferencesRepository(private val context: Context) {
             prefs[Keys.HOME_VEHICLE_BADGE_SCALE] = 1.0f
             prefs[Keys.HOME_THEMES_SHORTCUT_SCALE] = 1.0f
             prefs[Keys.HOME_SMART_ADVISOR_SCALE] = 0.90f
+            prefs[Keys.HOME_ROAD_HAZARD_SCALE] = 0.90f
             prefs[Keys.SPEEDOMETER_CUSTOM_SCALE] = 1.18f
             prefs[Keys.SHOW_TILE_ENGINE_TEMP] = true
             prefs[Keys.SHOW_TILE_GEARBOX_TEMP] = true
@@ -1950,5 +1993,21 @@ class CockpitPreferencesRepository(private val context: Context) {
         updatePrefs {
             it[Keys.SMART_ADVISOR_CACHED_REPORT_JSON] = rawJson.take(16_000)
         }
+    }
+
+    suspend fun setRoadHazardAlertsEnabled(enabled: Boolean) {
+        updatePrefs { it[Keys.ROAD_HAZARD_ALERTS_ENABLED] = enabled }
+    }
+
+    suspend fun setRoadHazardVoiceEnabled(enabled: Boolean) {
+        updatePrefs { it[Keys.ROAD_HAZARD_VOICE_ENABLED] = enabled }
+    }
+
+    suspend fun setRoadHazardBackOffsetEnabled(enabled: Boolean) {
+        updatePrefs { it[Keys.ROAD_HAZARD_BACK_OFFSET_ENABLED] = enabled }
+    }
+
+    suspend fun setRoadHazardShockDetectionEnabled(enabled: Boolean) {
+        updatePrefs { it[Keys.ROAD_HAZARD_SHOCK_DETECTION_ENABLED] = enabled }
     }
 }

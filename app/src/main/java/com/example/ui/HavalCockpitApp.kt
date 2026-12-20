@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -65,6 +66,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import coil.imageLoader
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.example.R
 import com.example.data.advisor.AdvisorLiveTelemetryContext
@@ -92,6 +94,11 @@ import com.example.ui.components.HomeCockpitStage
 import com.example.ui.components.MediaScreen
 import com.example.ui.components.NavigationScreen
 import com.example.ui.components.Obd2DevicePickerDialog
+import com.example.ui.components.RoadHazardApproachingBanner
+import com.example.ui.components.RoadHazardManagerDialog
+import com.example.ui.components.RoadHazardQuickSaveOverlay
+import com.example.ui.components.RoadHazardStatusToastBanner
+import com.example.ui.components.RoadShockAutoPromptBanner
 import com.example.ui.components.ScenicBackgroundCanvas
 import com.example.ui.components.ScreenDimensionsDialog
 import com.example.ui.components.ScreenMetricsInfo
@@ -131,7 +138,9 @@ private sealed interface CloudAuthRuntimeState {
 fun HavalCockpitApp(viewModel: CockpitViewModel) {
     val themeSettings by viewModel.themeSettingsFlow.collectAsStateWithLifecycle()
     val appUpdateBundle by viewModel.appUpdateStateFlow.collectAsStateWithLifecycle()
+    val roadHazardUi by viewModel.roadHazardUiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val appCoroutineScope = rememberCoroutineScope()
     var currentDestination by rememberSaveable { mutableStateOf(CockpitDestination.COCKPIT) }
     var customizationSection by rememberSaveable { mutableStateOf(CustomizationSection.ALL) }
     var showScreenDimensionsDialog by remember { mutableStateOf(false) }
@@ -145,6 +154,7 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
     var isVinFirstTimeModal by remember { mutableStateOf(false) }
     var showDailyVinReminderBanner by remember { mutableStateOf(false) }
     var showSmartAdvisorDialog by remember { mutableStateOf(false) }
+    var showRoadHazardManagerDialog by remember { mutableStateOf(false) }
     var vinPromptEvaluatedThisLaunch by rememberSaveable { mutableStateOf(false) }
     var isPostFirstFrame by remember { mutableStateOf(false) }
     var isAmbientEffectsReady by remember { mutableStateOf(false) }
@@ -224,6 +234,70 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
         showObdDeviceDialog = true
         if (btGranted) {
             viewModel.scanObdDevices()
+        }
+    }
+
+    val importRoadHazardsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        appCoroutineScope.launch(Dispatchers.IO) {
+            val rawText = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val maxBytes = 512 * 1024
+                    val buf = ByteArray(maxBytes)
+                    var total = 0
+                    while (total < maxBytes) {
+                        val read = stream.read(buf, total, maxBytes - total)
+                        if (read <= 0) break
+                        total += read
+                    }
+                    String(buf, 0, total, Charsets.UTF_8)
+                }
+            }.getOrNull()
+            if (rawText != null) {
+                viewModel.importRoadHazardsFromJson(rawText)
+            } else {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "تعذر قراءة ملف نقاط التحذير", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val exportAndShareRoadHazards: () -> Unit = remember(context, viewModel, appCoroutineScope) {
+        {
+            appCoroutineScope.launch {
+                val file = viewModel.exportRoadHazardsToShareFile(context) ?: return@launch
+                runCatching {
+                    val shareUri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        file
+                    )
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_STREAM, shareUri)
+                        putExtra(Intent.EXTRA_SUBJECT, "حزمة نقاط التحذير الشخصية على الطريق")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    val chooser = Intent.createChooser(sendIntent, "مشاركة حزمة نقاط التحذير")
+                    if (context !is Activity) {
+                        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(chooser)
+                }.onFailure {
+                    Toast.makeText(context, "تعذر فتح قائمة المشاركة", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val launchImportRoadHazards: () -> Unit = remember(importRoadHazardsLauncher) {
+        {
+            runCatching {
+                importRoadHazardsLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            }
         }
     }
 
@@ -800,6 +874,8 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                                 showDailyVinReminderBanner = false
                                                 showSmartAdvisorDialog = true
                                             },
+                                            roadHazardCount = roadHazardUi.hazards.size,
+                                            onQuickSaveRoadHazard = viewModel::triggerQuickHazardCapture,
                                             availableStageHeightDp = (scaledMaxHeight - 132.dp).coerceAtLeast(220.dp),
                                             availableStageWidthDp = (scaledMaxWidth - state.settings.leftDockSafePaddingDp.dp - marginDp * 2).coerceAtLeast(280.dp),
                                             isPostFirstFrame = isPostFirstFrame,
@@ -850,7 +926,8 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                                 onOpenPreferredNavApp = { query, adjacent ->
                                                     openPreferredNavigationApp(queryOverride = query, adjacentSplit = adjacent)
                                                 },
-                                                onRequestLocationPermission = requestLocationPermissions
+                                                onRequestLocationPermission = requestLocationPermissions,
+                                                roadHazards = roadHazardUi.hazards
                                             )
                                         }
                                     }
@@ -1011,6 +1088,21 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                             onGrantImmediateTransfer = { targetUid -> cloudViewModel?.grantImmediateTransferToUser(targetUid) },
                                             onToggleLicenseStatus = { targetUid, status -> cloudViewModel?.toggleUserLicenseStatus(targetUid, status) },
                                             onSignOutCloud = onSignOutCloud,
+                                            roadHazardCount = roadHazardUi.hazards.size,
+                                            hasShockHardwareSensor = roadHazardUi.hasShockHardwareSensor,
+                                            onToggleRoadHazardAlerts = viewModel::setRoadHazardAlertsEnabled,
+                                            onToggleRoadHazardVoice = viewModel::setRoadHazardVoiceEnabled,
+                                            onToggleRoadHazardBackOffset = viewModel::setRoadHazardBackOffsetEnabled,
+                                            onToggleRoadHazardShockDetection = viewModel::setRoadHazardShockDetectionEnabled,
+                                            onRoadHazardScaleChange = { scale ->
+                                                viewModel.setHomeMiddleWidgetScale("road_hazard_quick", scale)
+                                            },
+                                            onResetRoadHazardPosition = {
+                                                viewModel.resetMiddleWidgetPosition("road_hazard_quick")
+                                            },
+                                            onOpenRoadHazardManager = { showRoadHazardManagerDialog = true },
+                                            onExportRoadHazardsPack = exportAndShareRoadHazards,
+                                            onImportRoadHazardsPack = launchImportRoadHazards,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }
@@ -1131,6 +1223,7 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                 },
                                 preferredNavAppLabel = preferredNavLabel,
                                 onOpenNavAppPicker = { showNavAppPickerDialog = true },
+                                roadHazards = roadHazardUi.hazards,
                                 onDismiss = { showMiniMapOverlay = false }
                             )
                         }
@@ -1321,6 +1414,70 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                 },
                                 onClearChat = smartAdvisorViewModel::clearChat,
                                 onDismiss = { showSmartAdvisorDialog = false }
+                            )
+                        }
+
+                        // Approaching Personal Road Hazard Live Countdown Banner
+                        RoadHazardApproachingBanner(
+                            alert = roadHazardUi.activeAlert,
+                            onDeleteFixed = viewModel::deleteRoadHazard,
+                            onDismiss = viewModel::dismissActiveHazardAlert,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 60.dp, start = 14.dp, end = 14.dp)
+                        )
+
+                        // Brief Confirmation Toast for Hazard Save / Delete / Import
+                        RoadHazardStatusToastBanner(
+                            messageAr = roadHazardUi.statusMessageAr,
+                            onDismiss = viewModel::consumeRoadHazardStatusMessage,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(
+                                    top = if (roadHazardUi.activeAlert != null) 142.dp else 62.dp,
+                                    start = 16.dp,
+                                    end = 16.dp
+                                )
+                        )
+
+                        // 5-Second Zero-Distraction Quick-Save Hazard Overlay
+                        RoadHazardQuickSaveOverlay(
+                            pending = roadHazardUi.pendingQuickCapture,
+                            onSelectType = { type, radarLimit, bothDir ->
+                                viewModel.commitQuickHazardCapture(
+                                    type = type,
+                                    radarSpeedLimitKmh = radarLimit,
+                                    bothDirectionsOverride = bothDir
+                                )
+                            },
+                            onRadarStepOpened = viewModel::extendQuickHazardCaptureForRadarLimit,
+                            onCancel = viewModel::cancelQuickHazardCapture,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 86.dp, start = 14.dp, end = 14.dp)
+                        )
+
+                        // Optional Accelerometer Bump/Pothole Auto-Detect Prompt
+                        if (roadHazardUi.pendingQuickCapture == null) {
+                            RoadShockAutoPromptBanner(
+                                prompt = roadHazardUi.shockPrompt,
+                                onSaveType = viewModel::confirmShockPromptSave,
+                                onDismiss = viewModel::dismissShockPrompt,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 86.dp, start = 14.dp, end = 14.dp)
+                            )
+                        }
+
+                        if (showRoadHazardManagerDialog) {
+                            RoadHazardManagerDialog(
+                                hazards = roadHazardUi.hazards,
+                                onQuickSaveNow = viewModel::triggerQuickHazardCapture,
+                                onUpdateHazard = viewModel::updateRoadHazard,
+                                onDeleteHazard = viewModel::deleteRoadHazard,
+                                onExportSharePack = exportAndShareRoadHazards,
+                                onImportPack = launchImportRoadHazards,
+                                onDismiss = { showRoadHazardManagerDialog = false }
                             )
                         }
                     }

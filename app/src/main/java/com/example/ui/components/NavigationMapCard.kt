@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.apps.DeviceAppsLoader
 import com.example.data.apps.InstalledAppInfo
 import com.example.data.apps.resolvePreferredNavigationDisplayName
+import com.example.data.hazard.RoadHazardEntity
 import com.example.data.preferences.NAV_APP_BUILTIN_MAP
 import com.example.data.preferences.clampMiniMapHeightFraction
 import com.example.data.preferences.clampMiniMapWidthFraction
@@ -302,6 +303,7 @@ fun NavigationScreen(
     onSelectPreferredNavApp: (String) -> Unit = {},
     onOpenPreferredNavApp: ((queryOverride: String?, adjacentSplit: Boolean) -> Unit)? = null,
     onRequestLocationPermission: () -> Unit,
+    roadHazards: List<RoadHazardEntity> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val accent = LocalCockpitAccent.current
@@ -518,6 +520,7 @@ fun NavigationScreen(
                             zoomLevel = mapZoomLevel,
                             styleMode = mapStyleMode,
                             recenterToken = recenterToken,
+                            roadHazards = roadHazards,
                             onZoomChangedByUser = { mapZoomLevel = it },
                             modifier = Modifier.fillMaxSize()
                         )
@@ -840,6 +843,7 @@ fun FloatingMiniMapOverlay(
     onOpenGoogleMaps: (queryOverride: String?, adjacentSplit: Boolean) -> Unit,
     preferredNavAppLabel: String = "قوقل ماب",
     onOpenNavAppPicker: (() -> Unit)? = null,
+    roadHazards: List<RoadHazardEntity> = emptyList(),
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1062,6 +1066,7 @@ fun FloatingMiniMapOverlay(
                                 zoomLevel = mapZoomLevel,
                                 styleMode = mapStyleMode,
                                 recenterToken = recenterToken,
+                                roadHazards = roadHazards,
                                 onZoomChangedByUser = { mapZoomLevel = it },
                                 modifier = Modifier.fillMaxSize()
                             )

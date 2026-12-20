@@ -19,7 +19,18 @@ import com.example.data.apps.InstalledAppInfo
 import com.example.data.audio.CarAudioEngine
 import com.example.data.audio.MusicPlayerState
 import com.example.data.audio.QuranStationCategory
+import com.example.data.hazard.ActiveRoadHazardAlert
+import com.example.data.hazard.PendingQuickHazardCapture
+import com.example.data.hazard.RoadHazardEngine
+import com.example.data.hazard.RoadHazardEntity
+import com.example.data.hazard.RoadHazardRepository
+import com.example.data.hazard.RoadHazardShareCodec
+import com.example.data.hazard.RoadHazardType
+import com.example.data.hazard.RoadHazardVoiceAnnouncer
+import com.example.data.hazard.RoadShockDetector
+import com.example.data.hazard.RoadShockPromptState
 import com.example.data.local.AppDatabase
+import java.io.File
 import com.example.data.local.MaintenanceItemEntity
 import com.example.data.local.MaintenanceRepository
 import com.example.data.local.ServiceHistoryEntity
@@ -177,6 +188,16 @@ data class HardwareActivationSnapshot(
 )
 
 @Immutable
+data class RoadHazardUiBundle(
+    val hazards: List<RoadHazardEntity> = emptyList(),
+    val activeAlert: ActiveRoadHazardAlert? = null,
+    val pendingQuickCapture: PendingQuickHazardCapture? = null,
+    val shockPrompt: RoadShockPromptState? = null,
+    val hasShockHardwareSensor: Boolean = false,
+    val statusMessageAr: String? = null
+)
+
+@Immutable
 data class CockpitUiState(
     val settings: CockpitSettings = CockpitSettings(),
     val telemetry: VehicleTelemetryState = VehicleTelemetryState(),
@@ -210,8 +231,18 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     private val prefsRepo = CockpitPreferencesRepository(application)
     private val db = AppDatabase.getInstance(application)
     private val maintenanceRepo = MaintenanceRepository(db.maintenanceDao())
+    private val roadHazardRepo = RoadHazardRepository(db.roadHazardDao())
+    private val roadHazardEngine = RoadHazardEngine()
     private val weatherService = WeatherService()
     private val audioEngine = CarAudioEngine(application, viewModelScope)
+    private val roadHazardAnnouncer = RoadHazardVoiceAnnouncer(application) { durationMs ->
+        audioEngine.duckTemporarily(durationMs)
+    }
+    private val roadShockDetector = RoadShockDetector(
+        context = application,
+        currentSpeedProvider = { telemetryManager.state.value.speedKmh },
+        onStrongShockDetected = { peakG -> onRoadShockImpulseDetected(peakG) }
+    )
     private val connectivityMonitor = SystemConnectivityMonitor(application)
     private val obd2Manager = Obd2Manager(application, viewModelScope)
 
@@ -314,7 +345,40 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     private var gearboxAlertJob: Job? = null
     private var maintenanceBannerJob: Job? = null
     private var installSessionWatchdogJob: Job? = null
+    private var quickHazardAutoSaveJob: Job? = null
+    private var shockPromptTimeoutJob: Job? = null
+    private var hazardStatusClearJob: Job? = null
     private var foregroundActivityRef: WeakReference<Activity>? = null
+
+    private val activeRoadHazardAlertFlow = MutableStateFlow<ActiveRoadHazardAlert?>(null)
+    private val pendingQuickHazardCaptureFlow = MutableStateFlow<PendingQuickHazardCapture?>(null)
+    private val roadShockPromptFlow = MutableStateFlow<RoadShockPromptState?>(null)
+    private val roadHazardStatusMessageFlow = MutableStateFlow<String?>(null)
+    @Volatile
+    private var lastQuickCaptureRawCoords: Pair<Double, Double>? = null
+
+    val roadHazardUiState: StateFlow<RoadHazardUiBundle> = combine(
+        roadHazardRepo.hazards,
+        activeRoadHazardAlertFlow,
+        pendingQuickHazardCaptureFlow,
+        roadShockPromptFlow,
+        roadHazardStatusMessageFlow
+    ) { hazards, activeAlert, pendingCapture, shockPrompt, statusMessage ->
+        RoadHazardUiBundle(
+            hazards = hazards,
+            activeAlert = activeAlert,
+            pendingQuickCapture = pendingCapture,
+            shockPrompt = shockPrompt,
+            hasShockHardwareSensor = roadShockDetector.hasHardwareSensor,
+            statusMessageAr = statusMessage
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Lazily,
+            initialValue = RoadHazardUiBundle(hasShockHardwareSensor = roadShockDetector.hasHardwareSensor)
+        )
 
     private var lastHandledStreetEventId: Long = 0L
     private var lastOverspeedAlarmMillis: Long = 0L
@@ -601,10 +665,13 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             observeMaintenanceReminders()
             observeObd2Connection()
             observeBackgroundTripTracker()
+            observeRoadHazards()
+            observeRoadShockDetector()
         }
         viewModelScope.launch(Dispatchers.IO) {
             val initialSettings = prefsRepo.settingsFlow.first()
             maintenanceRepo.ensureSeeded(initialSettings.odometerKm)
+            roadHazardRepo.initialize()
             delay(1_600L)
             connectivityMonitor.startMonitoring()
             telemetryManager.startCompassUpdates()
@@ -2074,6 +2141,365 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // =========================================================================
+    // Personal Road Hazard Points (100% Offline)
+    // =========================================================================
+
+    private fun observeRoadHazards() {
+        viewModelScope.launch(Dispatchers.Default) {
+            val hazardSettingsFlow = prefsRepo.settingsFlow
+                .map { s -> s.roadHazardAlertsEnabled to s.roadHazardVoiceEnabled }
+                .distinctUntilChanged()
+
+            combine(
+                telemetryManager.state,
+                roadHazardRepo.hazards,
+                hazardSettingsFlow
+            ) { telemetry, hazards, (alertsEnabled, voiceEnabled) ->
+                Triple(telemetry, hazards, alertsEnabled to voiceEnabled)
+            }.collect { (telemetry, hazards, flags) ->
+                val (alertsEnabled, voiceEnabled) = flags
+                val lat = telemetry.latitude
+                val lon = telemetry.longitude
+                val heading = telemetry.compassBearingDeg.takeIf {
+                    telemetry.hasGpsLock || telemetry.hasLiveCompassSensor
+                }
+
+                if (lat != null && lon != null) {
+                    roadHazardEngine.recordBreadCrumb(
+                        latitude = lat,
+                        longitude = lon,
+                        headingDeg = heading,
+                        speedKmh = telemetry.speedKmh
+                    )
+                }
+
+                if (!alertsEnabled || lat == null || lon == null || hazards.isEmpty()) {
+                    if (activeRoadHazardAlertFlow.value != null) {
+                        activeRoadHazardAlertFlow.value = null
+                    }
+                    return@collect
+                }
+
+                val active = roadHazardEngine.evaluateApproaching(
+                    hazards = hazards,
+                    currentLat = lat,
+                    currentLon = lon,
+                    currentHeadingDeg = heading,
+                    currentSpeedKmh = telemetry.speedKmh
+                )
+                activeRoadHazardAlertFlow.value = active
+
+                if (active != null && active.shouldPlayAudioNow) {
+                    roadHazardAnnouncer.announceHazard(
+                        alert = active,
+                        voiceEnabled = voiceEnabled
+                    )
+                    viewModelScope.launch(Dispatchers.IO) {
+                        roadHazardRepo.recordPass(active.hazard.id)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeRoadShockDetector() {
+        viewModelScope.launch(Dispatchers.Default) {
+            prefsRepo.settingsFlow
+                .map { it.roadHazardShockDetectionEnabled }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    if (enabled && roadShockDetector.hasHardwareSensor) {
+                        roadShockDetector.start()
+                    } else {
+                        roadShockDetector.stop()
+                    }
+                }
+        }
+    }
+
+    private fun onRoadShockImpulseDetected(peakGForce: Float) {
+        if (pendingQuickHazardCaptureFlow.value != null) return
+        val telemetry = telemetryManager.state.value
+        val lat = telemetry.latitude ?: return
+        val lon = telemetry.longitude ?: return
+        val heading = telemetry.compassBearingDeg.takeIf {
+            telemetry.hasGpsLock || telemetry.hasLiveCompassSensor
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            val settings = prefsRepo.settingsFlow.first()
+            if (!settings.roadHazardShockDetectionEnabled) return@launch
+            val resolved = roadHazardEngine.resolveBackOffsetPoint(
+                currentLat = lat,
+                currentLon = lon,
+                currentHeadingDeg = heading,
+                currentSpeedKmh = telemetry.speedKmh,
+                backOffsetEnabled = settings.roadHazardBackOffsetEnabled
+            )
+            val promptId = System.currentTimeMillis()
+            roadShockPromptFlow.value = RoadShockPromptState(
+                promptId = promptId,
+                peakGForce = peakGForce,
+                latitude = resolved.latitude,
+                longitude = resolved.longitude,
+                headingDeg = resolved.headingDeg,
+                speedKmh = telemetry.speedKmh,
+                appliedBackOffsetMeters = resolved.appliedOffsetMeters
+            )
+            shockPromptTimeoutJob?.cancel()
+            shockPromptTimeoutJob = viewModelScope.launch {
+                delay(6_500L)
+                if (roadShockPromptFlow.value?.promptId == promptId) {
+                    roadShockPromptFlow.value = null
+                }
+            }
+        }
+    }
+
+    private fun showRoadHazardStatusToast(messageAr: String) {
+        roadHazardStatusMessageFlow.value = messageAr
+        hazardStatusClearJob?.cancel()
+        hazardStatusClearJob = viewModelScope.launch {
+            delay(3_400L)
+            if (roadHazardStatusMessageFlow.value == messageAr) {
+                roadHazardStatusMessageFlow.value = null
+            }
+        }
+    }
+
+    fun consumeRoadHazardStatusMessage() {
+        roadHazardStatusMessageFlow.value = null
+    }
+
+    fun triggerQuickHazardCapture() {
+        val telemetry = telemetryManager.state.value
+        val lat = telemetry.latitude
+        val lon = telemetry.longitude
+        if (lat == null || lon == null || !RoadHazardRepository.isValidCoordinate(lat, lon)) {
+            showRoadHazardStatusToast("بانتظار إشارة GPS لتحديد موقع نقطة التحذير بدقة")
+            return
+        }
+        val heading = telemetry.compassBearingDeg.takeIf {
+            telemetry.hasGpsLock || telemetry.hasLiveCompassSensor
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            val settings = prefsRepo.settingsFlow.first()
+            val resolved = roadHazardEngine.resolveBackOffsetPoint(
+                currentLat = lat,
+                currentLon = lon,
+                currentHeadingDeg = heading,
+                currentSpeedKmh = telemetry.speedKmh,
+                backOffsetEnabled = settings.roadHazardBackOffsetEnabled
+            )
+            lastQuickCaptureRawCoords = lat to lon
+            val captureId = System.currentTimeMillis()
+            val defaultBothDir = telemetry.speedKmh < 75
+            pendingQuickHazardCaptureFlow.value = PendingQuickHazardCapture(
+                captureId = captureId,
+                latitude = resolved.latitude,
+                longitude = resolved.longitude,
+                headingDeg = resolved.headingDeg,
+                speedKmh = telemetry.speedKmh,
+                defaultBothDirections = defaultBothDir,
+                appliedBackOffsetMeters = resolved.appliedOffsetMeters,
+                capturedAtMillis = captureId
+            )
+            scheduleQuickHazardAutoSave(captureId = captureId, delayMillis = 5_000L)
+        }
+    }
+
+    fun extendQuickHazardCaptureForRadarLimit() {
+        val pending = pendingQuickHazardCaptureFlow.value ?: return
+        scheduleQuickHazardAutoSave(
+            captureId = pending.captureId,
+            delayMillis = 6_000L,
+            fallbackType = RoadHazardType.RADAR,
+            fallbackRadarLimit = (telemetryManager.state.value.gpsRoadSpeedLimitKmh ?: 80)
+        )
+    }
+
+    private fun scheduleQuickHazardAutoSave(
+        captureId: Long,
+        delayMillis: Long,
+        fallbackType: RoadHazardType = RoadHazardType.GENERAL_WARNING,
+        fallbackRadarLimit: Int? = null
+    ) {
+        quickHazardAutoSaveJob?.cancel()
+        quickHazardAutoSaveJob = viewModelScope.launch {
+            delay(delayMillis)
+            if (pendingQuickHazardCaptureFlow.value?.captureId == captureId) {
+                commitQuickHazardCapture(
+                    type = fallbackType,
+                    radarSpeedLimitKmh = fallbackRadarLimit
+                )
+            }
+        }
+    }
+
+    fun commitQuickHazardCapture(
+        type: RoadHazardType,
+        radarSpeedLimitKmh: Int? = null,
+        bothDirectionsOverride: Boolean? = null
+    ) {
+        val pending = pendingQuickHazardCaptureFlow.value ?: return
+        quickHazardAutoSaveJob?.cancel()
+        pendingQuickHazardCaptureFlow.value = null
+        val rawCoords = lastQuickCaptureRawCoords
+        lastQuickCaptureRawCoords = null
+
+        val useBackOffset = type == RoadHazardType.SPEED_BUMP ||
+            type == RoadHazardType.POTHOLE ||
+            type == RoadHazardType.GENERAL_WARNING
+        val saveLat = if (useBackOffset || rawCoords == null) pending.latitude else rawCoords.first
+        val saveLon = if (useBackOffset || rawCoords == null) pending.longitude else rawCoords.second
+        val bothDirections = bothDirectionsOverride ?: when (type) {
+            RoadHazardType.RADAR -> false
+            else -> pending.defaultBothDirections
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val saved = roadHazardRepo.addHazard(
+                type = type,
+                latitude = saveLat,
+                longitude = saveLon,
+                headingDeg = pending.headingDeg,
+                bothDirections = bothDirections,
+                titleAr = type.labelAr,
+                radarSpeedLimitKmh = radarSpeedLimitKmh
+            )
+            if (saved != null) {
+                // Immediately put newly saved point into cooldown so it doesn't alert right after saving
+                roadHazardEngine.dismissAndCooldown(saved.id)
+                val offsetSuffix = if (useBackOffset && pending.appliedBackOffsetMeters >= 15) {
+                    " (تعويض -${pending.appliedBackOffsetMeters} م)"
+                } else {
+                    ""
+                }
+                showRoadHazardStatusToast("تم حفظ «${saved.displayTitleAr}»$offsetSuffix")
+            }
+        }
+    }
+
+    fun cancelQuickHazardCapture() {
+        quickHazardAutoSaveJob?.cancel()
+        pendingQuickHazardCaptureFlow.value = null
+        lastQuickCaptureRawCoords = null
+    }
+
+    fun confirmShockPromptSave(type: RoadHazardType = RoadHazardType.SPEED_BUMP) {
+        val prompt = roadShockPromptFlow.value ?: return
+        shockPromptTimeoutJob?.cancel()
+        roadShockPromptFlow.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val saved = roadHazardRepo.addHazard(
+                type = type,
+                latitude = prompt.latitude,
+                longitude = prompt.longitude,
+                headingDeg = prompt.headingDeg,
+                bothDirections = prompt.speedKmh < 75,
+                titleAr = type.labelAr
+            )
+            if (saved != null) {
+                roadHazardEngine.dismissAndCooldown(saved.id)
+                showRoadHazardStatusToast("تم حفظ «${saved.displayTitleAr}» تلقائياً من حساس الاهتزاز")
+            }
+        }
+    }
+
+    fun dismissShockPrompt() {
+        shockPromptTimeoutJob?.cancel()
+        roadShockPromptFlow.value = null
+    }
+
+    fun dismissActiveHazardAlert() {
+        val active = activeRoadHazardAlertFlow.value ?: return
+        roadHazardEngine.dismissAndCooldown(active.hazard.id)
+        activeRoadHazardAlertFlow.value = null
+    }
+
+    fun deleteRoadHazard(hazardId: String) {
+        if (activeRoadHazardAlertFlow.value?.hazard?.id == hazardId) {
+            activeRoadHazardAlertFlow.value = null
+        }
+        roadHazardEngine.clearHazardState(hazardId)
+        viewModelScope.launch(Dispatchers.IO) {
+            roadHazardRepo.deleteHazard(hazardId)
+            showRoadHazardStatusToast("تم حذف نقطة التحذير")
+        }
+    }
+
+    fun updateRoadHazard(
+        existing: RoadHazardEntity,
+        newType: RoadHazardType,
+        newTitleAr: String,
+        bothDirections: Boolean,
+        radarSpeedLimitKmh: Int?
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            roadHazardRepo.updateHazard(
+                existing = existing,
+                newType = newType,
+                newTitleAr = newTitleAr,
+                bothDirections = bothDirections,
+                radarSpeedLimitKmh = radarSpeedLimitKmh
+            )
+            showRoadHazardStatusToast("تم تحديث نقطة التحذير")
+        }
+    }
+
+    suspend fun exportRoadHazardsToShareFile(context: Context): File? = withContext(Dispatchers.IO) {
+        val list = roadHazardUiState.value.hazards
+        if (list.isEmpty()) {
+            showRoadHazardStatusToast("لا توجد نقاط تحذير محفوظة للتصدير")
+            return@withContext null
+        }
+        val json = RoadHazardShareCodec.exportPackJson(list)
+        val dir = File(context.cacheDir, "hazards").apply { mkdirs() }
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+        val outFile = File(dir, "road_hazards_$stamp.json")
+        runCatching {
+            outFile.writeText(json, Charsets.UTF_8)
+            outFile
+        }.getOrNull()
+    }
+
+    fun importRoadHazardsFromJson(rawJson: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val parsedResult = RoadHazardShareCodec.parseImportPackJson(rawJson)
+            val parsed = parsedResult.getOrElse { err ->
+                showRoadHazardStatusToast(err.message ?: "ملف النقاط غير صالح أو فارغ")
+                return@launch
+            }
+            if (parsed.isEmpty()) {
+                showRoadHazardStatusToast("ملف النقاط غير صالح أو فارغ")
+                return@launch
+            }
+            val addedCount = roadHazardRepo.mergeImportedHazards(parsed)
+            val msg = if (addedCount > 0) {
+                "تم استيراد $addedCount نقطة تحذير جديدة بنجاح"
+            } else {
+                "جميع النقاط في الملف محفوظة مسبقاً"
+            }
+            showRoadHazardStatusToast(msg)
+        }
+    }
+
+    fun setRoadHazardAlertsEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setRoadHazardAlertsEnabled(enabled) }
+    }
+
+    fun setRoadHazardVoiceEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setRoadHazardVoiceEnabled(enabled) }
+    }
+
+    fun setRoadHazardBackOffsetEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setRoadHazardBackOffsetEnabled(enabled) }
+    }
+
+    fun setRoadHazardShockDetectionEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setRoadHazardShockDetectionEnabled(enabled) }
+    }
+
     override fun onCleared() {
         super.onCleared()
         alertToneJob?.cancel()
@@ -2084,6 +2510,11 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         maintenanceBannerJob?.cancel()
         installSessionWatchdogJob?.cancel()
         licenseLockoutJob?.cancel()
+        quickHazardAutoSaveJob?.cancel()
+        shockPromptTimeoutJob?.cancel()
+        hazardStatusClearJob?.cancel()
+        roadShockDetector.stop()
+        roadHazardAnnouncer.release()
         obd2Manager.release()
         audioEngine.release()
         telemetryManager.release()

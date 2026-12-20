@@ -3,7 +3,6 @@ package com.example
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
-import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -13,13 +12,15 @@ import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
 import com.example.data.advisor.configureAppCheck
 import com.example.ui.CockpitViewModel
 import com.example.ui.HavalCockpitApp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val cockpitViewModel: CockpitViewModel by viewModels()
-    private var immersiveAppliedOnce = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -27,8 +28,20 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
-        configureAppCheck(this, intent)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        // Apply system-bar behavior before first composition so WindowManager includes it
+        // in the initial window layout instead of triggering a mid-startup SurfaceSyncGroup relayout.
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+
+        // Run Firebase AppCheck setup off the main thread to avoid blocking the first frame.
+        val launchIntent = intent
+        lifecycleScope.launch(Dispatchers.IO) {
+            configureAppCheck(applicationContext, launchIntent)
+        }
 
         setContent {
             HavalCockpitApp(viewModel = cockpitViewModel)
@@ -38,28 +51,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        configureAppCheck(this, intent)
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && !immersiveAppliedOnce) {
-            immersiveAppliedOnce = true
-            // Wait until startup frames & main-thread composition settle completely
-            // before hiding system bars so WindowManager never stalls SurfaceSyncGroup.
-            window.decorView.postDelayed({
-                if (!isFinishing && !isDestroyed) {
-                    Looper.myQueue().addIdleHandler {
-                        if (!isFinishing && !isDestroyed) {
-                            val controller = WindowCompat.getInsetsController(window, window.decorView)
-                            controller.systemBarsBehavior =
-                                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                            controller.hide(WindowInsetsCompat.Type.systemBars())
-                        }
-                        false
-                    }
-                }
-            }, 1500L)
+        lifecycleScope.launch(Dispatchers.IO) {
+            configureAppCheck(applicationContext, intent)
         }
     }
 }

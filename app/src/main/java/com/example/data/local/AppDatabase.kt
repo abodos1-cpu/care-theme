@@ -3,6 +3,7 @@ package com.example.data.local
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.example.data.hazard.RoadHazardDao
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
@@ -12,6 +13,7 @@ class AppDatabase private constructor(
 
     private val dbWriteLock = Any()
     private val daoInstance: MaintenanceDao by lazy { MaintenanceDao(this, dbWriteLock) }
+    private val roadHazardDaoInstance: RoadHazardDao by lazy { RoadHazardDao(this, dbWriteLock) }
 
     override fun onCreate(db: SQLiteDatabase) {
         ensureTables(db)
@@ -34,6 +36,8 @@ class AppDatabase private constructor(
     }
 
     fun maintenanceDao(): MaintenanceDao = daoInstance
+
+    fun roadHazardDao(): RoadHazardDao = roadHazardDaoInstance
 
     private fun ensureTables(db: SQLiteDatabase) {
         db.execSQL(
@@ -62,11 +66,27 @@ class AppDatabase private constructor(
             )
             """.trimIndent()
         )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `road_hazards` (
+                `id` TEXT NOT NULL PRIMARY KEY,
+                `typeId` TEXT NOT NULL,
+                `titleAr` TEXT NOT NULL,
+                `latitude` REAL NOT NULL,
+                `longitude` REAL NOT NULL,
+                `headingDeg` REAL,
+                `bothDirections` INTEGER NOT NULL DEFAULT 1,
+                `radarSpeedLimitKmh` INTEGER,
+                `createdAtMillis` INTEGER NOT NULL,
+                `hitCount` INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
     }
 
     companion object {
         private const val DATABASE_NAME = "haval_h9_cockpit.db"
-        private const val DATABASE_VERSION = 2
+        private const val DATABASE_VERSION = 3
 
         @Volatile
         private var INSTANCE: AppDatabase? = null

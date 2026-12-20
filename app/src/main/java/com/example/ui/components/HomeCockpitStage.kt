@@ -228,6 +228,8 @@ fun HomeCockpitStage(
     onNavigate: (CockpitDestination) -> Unit,
     onOpenThemes: () -> Unit = { onNavigate(CockpitDestination.CUSTOMIZE) },
     onOpenSmartAdvisor: () -> Unit = {},
+    roadHazardCount: Int = 0,
+    onQuickSaveRoadHazard: () -> Unit = {},
     availableStageHeightDp: Dp = 420.dp,
     availableStageWidthDp: Dp = 900.dp,
     isPostFirstFrame: Boolean = true,
@@ -271,7 +273,8 @@ fun HomeCockpitStage(
         settings.showHomeWeatherWidget,
         settings.showHomeVehicleBadge,
         settings.showHomeThemesShortcut,
-        settings.showHomeSmartAdvisor
+        settings.showHomeSmartAdvisor,
+        settings.showHomeRoadHazardButton
     ) {
         normalizeOrderedKeys(settings.homeMiddleWidgetsOrder, DEFAULT_HOME_MIDDLE_WIDGETS_ORDER)
             .filter { key ->
@@ -283,6 +286,7 @@ fun HomeCockpitStage(
                     "vehicle_badge" -> settings.showHomeVehicleBadge
                     "themes_4k" -> settings.showHomeThemesShortcut
                     "smart_advisor" -> settings.showHomeSmartAdvisor
+                    "road_hazard_quick" -> settings.showHomeRoadHazardButton
                     else -> false
                 }
             }
@@ -303,6 +307,7 @@ fun HomeCockpitStage(
         "vehicle_badge" -> settings.homeVehicleBadgeScale
         "themes_4k" -> settings.homeThemesShortcutScale
         "smart_advisor" -> settings.homeSmartAdvisorScale
+        "road_hazard_quick" -> settings.homeRoadHazardScale
         else -> 1.0f
     }
 
@@ -372,8 +377,12 @@ fun HomeCockpitStage(
                                         zOrderIndex = idx,
                                         isEditMode = isEditLayoutMode,
                                         isSelected = isEditLayoutMode && activeMiddleEditKey == key,
-                                        allowDirectDragOutsideEditMode = (key == "smart_advisor"),
-                                        onDirectTap = if (key == "smart_advisor") onOpenSmartAdvisor else null,
+                                        allowDirectDragOutsideEditMode = (key == "smart_advisor" || key == "road_hazard_quick"),
+                                        onDirectTap = when (key) {
+                                            "smart_advisor" -> onOpenSmartAdvisor
+                                            "road_hazard_quick" -> onQuickSaveRoadHazard
+                                            else -> null
+                                        },
                                         accentColor = if (key == "vehicle_hero") accent.primary else middleAccent,
                                         canvasWidth = canvasW,
                                         canvasHeight = canvasH,
@@ -555,6 +564,18 @@ fun HomeCockpitStage(
                                                     modifier = Modifier.fillMaxSize()
                                                 )
                                             }
+
+                                            "road_hazard_quick" -> RoadHazardQuickWidget(
+                                                glassColor = glassColor,
+                                                hudBackgroundAlpha = hudAlpha,
+                                                savedCount = roadHazardCount,
+                                                alertsEnabled = settings.roadHazardAlertsEnabled,
+                                                middleBarScale = middleScale,
+                                                scale = liveSlotScale,
+                                                availableWidth = slotW,
+                                                availableHeight = slotH,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
                                         }
                                     }
                                 }
@@ -702,6 +723,12 @@ private fun resolveBaseSizeForMiddleWidget(
     }
 
     "smart_advisor" -> if (isWideCanvas) {
+        118.dp to 36.dp
+    } else {
+        108.dp to 34.dp
+    }
+
+    "road_hazard_quick" -> if (isWideCanvas) {
         118.dp to 36.dp
     } else {
         108.dp to 34.dp
@@ -1337,6 +1364,7 @@ private fun HomeEditModeBar(
         if (!s.showHomeVehicleBadge) add("vehicle_badge" to "اسم السيارة")
         if (!s.showHomeThemesShortcut) add("themes_4k" to "الثيمات 4K")
         if (!s.showHomeSmartAdvisor) add("smart_advisor" to "المستشار الذكي")
+        if (!s.showHomeRoadHazardButton) add("road_hazard_quick" to "نقاط التحذير")
         if (!s.showHomeVehicleHero) add("vehicle_hero" to "السيارة")
         if (!s.showHomeSpeedometer) add("speedometer" to "عداد السرعة")
         if (!s.showHomePrayerWidget) add("prayer_qibla" to "مواقيت الصلاة")
@@ -1352,6 +1380,7 @@ private fun HomeEditModeBar(
         "vehicle_badge" to Pair("اسم السيارة", Icons.Rounded.Edit),
         "themes_4k" to Pair("الثيمات 4K", Icons.Rounded.Wallpaper),
         "smart_advisor" to Pair("المستشار", Icons.Rounded.AutoAwesome),
+        "road_hazard_quick" to Pair("نقطة تحذير", Icons.Rounded.Warning),
         "vehicle_hero" to Pair("السيارة", Icons.Rounded.DirectionsCar),
         "speedometer" to Pair("السرعة", Icons.Rounded.Speed),
         "prayer_qibla" to Pair("الصلاة", Icons.Rounded.Mosque),
@@ -1364,6 +1393,7 @@ private fun HomeEditModeBar(
         "vehicle_badge" -> s.homeVehicleBadgeScale
         "themes_4k" -> s.homeThemesShortcutScale
         "smart_advisor" -> s.homeSmartAdvisorScale
+        "road_hazard_quick" -> s.homeRoadHazardScale
         "vehicle_hero" -> s.homeCarScale
         "speedometer" -> s.speedometerCustomScale
         "prayer_qibla" -> s.homePrayerScale
@@ -1987,6 +2017,85 @@ private fun SmartAdvisorShortcutWidget(
                     Spacer(modifier = Modifier.width((4f * eff).dp.coerceIn(2.dp, 10.dp)))
                     Text(
                         text = "المستشار الذكي",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = fontSize
+                        ),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoadHazardQuickWidget(
+    glassColor: Color,
+    hudBackgroundAlpha: Float,
+    savedCount: Int,
+    alertsEnabled: Boolean,
+    middleBarScale: Float = 1.0f,
+    scale: Float = 0.90f,
+    availableWidth: Dp = 118.dp,
+    availableHeight: Dp = 36.dp,
+    modifier: Modifier = Modifier
+) {
+    val uiStyle = LocalCockpitUiStyle.current
+    val cardShape = uiStyle.cardShape(compact = true)
+    val sScale = clampMiddleWidgetScale(scale, "road_hazard_quick")
+    val mScale = middleBarScale.coerceIn(0.80f, 1.30f)
+    val warnTint = if (alertsEnabled) StatusCaution else TextSecondary
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+                .clip(cardShape)
+                .testTag("home_road_hazard_quick_widget")
+        ) {
+            val fitScale = minOf(availableWidth.value / 118f, availableHeight.value / 36f).coerceIn(0.36f, 2.85f)
+            val eff = maxOf(fitScale, sScale * mScale * 0.82f).coerceIn(0.38f, 2.85f)
+            val hPad = (7f * eff).dp.coerceIn(3.dp, 22.dp)
+            val vPad = (4f * eff).dp.coerceIn(2.dp, 14.dp)
+            val iconSize = (15f * eff).dp.coerceIn(9.dp, 40.dp)
+            val badgeSize = (20f * eff).dp.coerceIn(13.dp, 50.dp)
+            val fontSize = (10.5f * eff).coerceIn(6.5f, 28f).sp
+
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = glassColor.copy(alpha = (hudBackgroundAlpha * 0.88f + 0.16f).coerceIn(0.28f, 0.88f)),
+                shape = cardShape,
+                border = BorderStroke(
+                    width = (uiStyle.borderWidthDp * eff.coerceIn(0.6f, 1.8f)).dp,
+                    color = warnTint.copy(alpha = 0.72f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .themeSurfaceDecorator(
+                            mode = uiStyle.surfaceDecoratorMode,
+                            highlightColor = warnTint,
+                            isActive = alertsEnabled && savedCount > 0
+                        )
+                        .padding(horizontal = hPad, vertical = vPad),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    ThemeDecoratedIcon(
+                        imageVector = Icons.Rounded.Warning,
+                        contentDescription = "حفظ نقطة تحذير سريعة على الطريق — اضغط للحفظ أو اسحب لتغيير المكان",
+                        tint = warnTint,
+                        badgeMode = uiStyle.iconBadgeMode,
+                        iconSize = iconSize,
+                        containerSize = badgeSize
+                    )
+                    Spacer(modifier = Modifier.width((4f * eff).dp.coerceIn(2.dp, 10.dp)))
+                    Text(
+                        text = if (savedCount > 0) "تحذير ($savedCount)" else "نقطة تحذير",
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = fontSize

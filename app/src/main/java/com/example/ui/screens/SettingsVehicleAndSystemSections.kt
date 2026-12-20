@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Brightness4
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Psychology
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.TireRepair
 import androidx.compose.material.icons.rounded.Verified
@@ -1072,4 +1074,293 @@ internal fun EditVehicleNameDialog(
             }
         }
     )
+}
+
+@Composable
+internal fun RoadHazardsSettingsCard(
+    settings: CockpitSettings,
+    savedCount: Int,
+    hasShockHardwareSensor: Boolean,
+    cardGlassColor: Color,
+    onToggleAlertsEnabled: (Boolean) -> Unit,
+    onToggleVoiceEnabled: (Boolean) -> Unit,
+    onToggleBackOffsetEnabled: (Boolean) -> Unit,
+    onToggleShockDetectionEnabled: (Boolean) -> Unit,
+    onToggleHomeButtonVisible: (Boolean) -> Unit,
+    onHomeButtonScaleChange: (Float) -> Unit,
+    onResetHomeButtonPosition: () -> Unit,
+    onOpenHazardManager: () -> Unit,
+    onExportSharePack: () -> Unit,
+    onImportPack: () -> Unit
+) {
+    val accent = LocalCockpitAccent.current
+    val textColors = LocalCockpitTextColors.current
+
+    Surface(
+        color = cardGlassColor,
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, accent.primary.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("road_hazards_settings_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SectionHeaderWithSave(
+                icon = Icons.Rounded.Warning,
+                title = "نقاط التحذير الشخصية على الطريق ($savedCount)",
+                saveTag = "save_road_hazards_settings_button",
+                toastText = "تم حفظ إعدادات نقاط التحذير ✓"
+            )
+
+            Text(
+                text = "تعمل 100% بدون إنترنت بـ 5 قواعد ذكية (اتجاه السير، التأكد من الاقتراب، مسافة تتكيف مع السرعة، ومنع التكرار عند الإشارات).",
+                style = MaterialTheme.typography.labelSmall,
+                color = textColors.secondary
+            )
+
+            RoadHazardSettingSwitchRow(
+                title = "تفعيل التنبيهات التلقائية أثناء القيادة",
+                subtitle = "شريط تحذير علوي مع عدّاد مسافة تنازلي مباشر قبل وصولك للنقطة",
+                checked = settings.roadHazardAlertsEnabled,
+                accentColor = accent.primary,
+                testTag = "settings_road_hazard_alerts_switch",
+                onCheckedChange = onToggleAlertsEnabled
+            )
+
+            RoadHazardSettingSwitchRow(
+                title = "التنبيه الصوتي العربي مع خفض الإذاعة مؤقتاً",
+                subtitle = "يخفض صوت الإذاعة بلطف أثناء التنبيه دون أن يقطع تلاوة القرآن أو الأذكار",
+                checked = settings.roadHazardVoiceEnabled,
+                accentColor = accent.primary,
+                testTag = "settings_road_hazard_voice_switch",
+                onCheckedChange = onToggleVoiceEnabled
+            )
+
+            RoadHazardSettingSwitchRow(
+                title = "تعويض زمن رد الفعل تلقائياً (Smart Back-Offset)",
+                subtitle = "يسجّل المطب أو الحفرة خلف موقعك بـ 25 إلى 40 متراً بدقة عند الضغط بعد المرور بها",
+                checked = settings.roadHazardBackOffsetEnabled,
+                accentColor = accent.primary,
+                testTag = "settings_road_hazard_back_offset_switch",
+                onCheckedChange = onToggleBackOffsetEnabled
+            )
+
+            RoadHazardSettingSwitchRow(
+                title = "رصد المطبات والحفر تلقائياً بحساس الاهتزاز",
+                subtitle = if (hasShockHardwareSensor) {
+                    "عند صدمة قوية فوق 15 كم/س يقترح حفظها لمدة 6 ثوانٍ بضغطة واحدة"
+                } else {
+                    "هذا الجهاز لا يحتوي على حساس اهتزاز مدمج — يمكنك الحفظ دائماً بضغطة زر"
+                },
+                checked = settings.roadHazardShockDetectionEnabled && hasShockHardwareSensor,
+                enabled = hasShockHardwareSensor,
+                accentColor = accent.primary,
+                testTag = "settings_road_hazard_shock_switch",
+                onCheckedChange = onToggleShockDetectionEnabled
+            )
+
+            // Home shortcut button controls
+            Surface(
+                color = CockpitCardElevated,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, CockpitOutline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "زر الحفظ السريع في الشاشة الرئيسية",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = textColors.heading
+                            )
+                            Text(
+                                text = "اسحبه مباشرة لتغيير مكانه على الشاشة أو تحكم في حجمه من هنا",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = textColors.secondary
+                            )
+                        }
+                        Switch(
+                            checked = settings.showHomeRoadHazardButton,
+                            onCheckedChange = onToggleHomeButtonVisible,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = ObsidianBlack,
+                                checkedTrackColor = accent.primary
+                            )
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "حجم زر نقطة التحذير: ${(settings.homeRoadHazardScale * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = textColors.primary
+                        )
+                        TextButton(onClick = onResetHomeButtonPosition) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = null,
+                                tint = accent.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("استعادة الموقع والحجم", color = accent.primary)
+                        }
+                    }
+
+                    Slider(
+                        value = settings.homeRoadHazardScale.coerceIn(0.60f, 1.80f),
+                        onValueChange = onHomeButtonScaleChange,
+                        valueRange = 0.60f..1.80f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = accent.primary,
+                            activeTrackColor = accent.primary,
+                            inactiveTrackColor = CockpitOutline
+                        ),
+                        modifier = Modifier.testTag("settings_road_hazard_scale_slider")
+                    )
+                }
+            }
+
+            // Manage / Export / Import actions
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = accent.primary,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1.2f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenHazardManager)
+                        .testTag("settings_open_road_hazard_manager_button")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "إدارة النقاط ($savedCount)",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = ObsidianBlack
+                        )
+                    }
+                }
+
+                Surface(
+                    color = CockpitCardElevated,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, accent.primary.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onExportSharePack)
+                        .testTag("settings_export_road_hazards_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, tint = accent.primary, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("مشاركة", style = MaterialTheme.typography.labelLarge, color = textColors.primary)
+                    }
+                }
+
+                Surface(
+                    color = CockpitCardElevated,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, StatusOptimal.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onImportPack)
+                        .testTag("settings_import_road_hazards_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = StatusOptimal, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("استيراد", style = MaterialTheme.typography.labelLarge, color = textColors.primary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoadHazardSettingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    accentColor: Color,
+    testTag: String,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val textColors = LocalCockpitTextColors.current
+    Surface(
+        color = CockpitCardElevated,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, if (checked) accentColor.copy(alpha = 0.45f) else CockpitOutline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (enabled) textColors.heading else textColors.secondary
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = textColors.secondary
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Switch(
+                checked = checked,
+                enabled = enabled,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = ObsidianBlack,
+                    checkedTrackColor = accentColor
+                )
+            )
+        }
+    }
 }

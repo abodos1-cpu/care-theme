@@ -184,6 +184,17 @@ fun CustomizationScreen(
     onGrantImmediateTransfer: (String) -> Unit = {},
     onToggleLicenseStatus: (String, String) -> Unit = { _, _ -> },
     onSignOutCloud: () -> Unit = {},
+    roadHazardCount: Int = 0,
+    hasShockHardwareSensor: Boolean = false,
+    onToggleRoadHazardAlerts: (Boolean) -> Unit = {},
+    onToggleRoadHazardVoice: (Boolean) -> Unit = {},
+    onToggleRoadHazardBackOffset: (Boolean) -> Unit = {},
+    onToggleRoadHazardShockDetection: (Boolean) -> Unit = {},
+    onRoadHazardScaleChange: (Float) -> Unit = {},
+    onResetRoadHazardPosition: () -> Unit = {},
+    onOpenRoadHazardManager: () -> Unit = {},
+    onExportRoadHazardsPack: () -> Unit = {},
+    onImportRoadHazardsPack: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val accent = LocalCockpitAccent.current
@@ -599,6 +610,29 @@ fun CustomizationScreen(
                     }
 
                     // ==================== 6. التنبيهات والنظام ====================
+                    SettingsSubTab.ROAD_HAZARDS -> {
+                        item(key = "road_hazards_card") {
+                            RoadHazardsSettingsCard(
+                                settings = settings,
+                                savedCount = roadHazardCount,
+                                hasShockHardwareSensor = hasShockHardwareSensor,
+                                cardGlassColor = cardGlassColor,
+                                onToggleAlertsEnabled = onToggleRoadHazardAlerts,
+                                onToggleVoiceEnabled = onToggleRoadHazardVoice,
+                                onToggleBackOffsetEnabled = onToggleRoadHazardBackOffset,
+                                onToggleShockDetectionEnabled = onToggleRoadHazardShockDetection,
+                                onToggleHomeButtonVisible = { visible ->
+                                    onSetHomeWidgetVisible("road_hazard_quick", visible)
+                                },
+                                onHomeButtonScaleChange = onRoadHazardScaleChange,
+                                onResetHomeButtonPosition = onResetRoadHazardPosition,
+                                onOpenHazardManager = onOpenRoadHazardManager,
+                                onExportSharePack = onExportRoadHazardsPack,
+                                onImportPack = onImportRoadHazardsPack
+                            )
+                        }
+                    }
+
                     SettingsSubTab.SPEED_EYE_UNITS -> {
                         item(key = "alerts_units_card") {
                             SpeedEyeUnitsSettingsCard(

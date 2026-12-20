@@ -171,6 +171,12 @@ enum class SettingsSubTab(
     ),
 
     // 6. التنبيهات والنظام
+    ROAD_HAZARDS(
+        id = "road_hazards",
+        parent = SettingsMainTab.ALERTS_SYSTEM,
+        titleAr = "نقاط التحذير",
+        icon = Icons.Rounded.Warning
+    ),
     SPEED_EYE_UNITS(
         id = "speed_eye_units",
         parent = SettingsMainTab.ALERTS_SYSTEM,
@@ -360,6 +366,20 @@ object SettingsSearchCatalog {
         ),
 
         // 6. التنبيهات والنظام
+        SettingsSearchEntry(
+            id = "road_hazards_personal",
+            titleAr = "نقاط التحذير الشخصية على الطريق (أوفلاين 100%)",
+            subtitleAr = "حفظ المطبات والحفر وكاميرات ساهر وتنبيهات البر مع الصوت العربي ومشاركة الحزم",
+            mainTab = SettingsMainTab.ALERTS_SYSTEM,
+            subTab = SettingsSubTab.ROAD_HAZARDS,
+            icon = Icons.Rounded.Warning,
+            keywords = listOf(
+                "نقاط التحذير", "نقطة تحذير", "مطب", "مطبات", "حفرة", "حفر", "ردمية",
+                "ساهر", "رادار", "كاميرا", "منعطف", "تغريز", "ابل", "سيل", "تفتيش",
+                "اهتزاز", "تعويض", "مشاركة", "تصدير", "استيراد", "حزمة", "أوفلاين",
+                "hazard", "bump", "pothole", "radar", "offline"
+            )
+        ),
         SettingsSearchEntry(
             id = "speed_eye_units",
             titleAr = "تنبيه السرعة GPS وراحة العين ووحدة الإطارات",

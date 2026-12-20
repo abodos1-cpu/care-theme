@@ -721,30 +721,30 @@ class ExampleUnitTest {
 
         // 3. Middle-widget ordering, Z-order, free 2D coordinates & widened scale clamping
         assertEquals(
-            listOf("vehicle_hero", "weather_widget", "prayer_qibla", "speedometer", "vehicle_badge", "themes_4k", "smart_advisor"),
+            listOf("vehicle_hero", "weather_widget", "prayer_qibla", "speedometer", "vehicle_badge", "themes_4k", "smart_advisor", "road_hazard_quick"),
             DEFAULT_HOME_MIDDLE_WIDGETS_ORDER
         )
         val normalized = normalizeOrderedKeys(listOf("prayer_qibla", "invalid"), DEFAULT_HOME_MIDDLE_WIDGETS_ORDER)
         assertEquals(
-            listOf("prayer_qibla", "vehicle_hero", "weather_widget", "speedometer", "vehicle_badge", "themes_4k", "smart_advisor"),
+            listOf("prayer_qibla", "vehicle_hero", "weather_widget", "speedometer", "vehicle_badge", "themes_4k", "smart_advisor", "road_hazard_quick"),
             normalized
         )
 
         val moved = moveOrderedKey(DEFAULT_HOME_MIDDLE_WIDGETS_ORDER, DEFAULT_HOME_MIDDLE_WIDGETS_ORDER, "prayer_qibla", -1)
         assertEquals(
-            listOf("vehicle_hero", "prayer_qibla", "weather_widget", "speedometer", "vehicle_badge", "themes_4k", "smart_advisor"),
+            listOf("vehicle_hero", "prayer_qibla", "weather_widget", "speedometer", "vehicle_badge", "themes_4k", "smart_advisor", "road_hazard_quick"),
             moved
         )
 
         val swapped = swapOrderedKeys(DEFAULT_HOME_MIDDLE_WIDGETS_ORDER, DEFAULT_HOME_MIDDLE_WIDGETS_ORDER, "speedometer", "vehicle_hero")
         assertEquals(
-            listOf("speedometer", "weather_widget", "prayer_qibla", "vehicle_hero", "vehicle_badge", "themes_4k", "smart_advisor"),
+            listOf("speedometer", "weather_widget", "prayer_qibla", "vehicle_hero", "vehicle_badge", "themes_4k", "smart_advisor", "road_hazard_quick"),
             swapped
         )
 
         val broughtFront = bringKeyToEnd(DEFAULT_HOME_MIDDLE_WIDGETS_ORDER, DEFAULT_HOME_MIDDLE_WIDGETS_ORDER, "weather_widget")
         assertEquals(
-            listOf("vehicle_hero", "prayer_qibla", "speedometer", "vehicle_badge", "themes_4k", "smart_advisor", "weather_widget"),
+            listOf("vehicle_hero", "prayer_qibla", "speedometer", "vehicle_badge", "themes_4k", "smart_advisor", "road_hazard_quick", "weather_widget"),
             broughtFront
         )
 
@@ -1447,6 +1447,236 @@ class ExampleUnitTest {
         assertTrue(formatted.contains("35 PSI"))
         assertTrue(formatted.contains("OBD2"))
     }
+
+    @Test
+    fun roadHazardEngine_smartBackOffsetAntiFalseAlertRulesAndRadarSeverityWork() {
+        val baseLat = 24.7136
+        val baseLon = 46.6753
+
+        // 1. Smart Back-Offset: walks 25m (city) or 40m (highway) backward along last 10s GPS trail
+        val trailEngine = com.example.data.hazard.RoadHazardEngine()
+        val t0 = 1_000_000L
+        for (i in 0..8) {
+            val (lat, lon) = com.example.data.hazard.RoadHazardEngine.projectPoint(baseLat, baseLon, 0f, i * 10.0)
+            trailEngine.recordBreadCrumb(lat, lon, headingDeg = 0f, speedKmh = 45, timestampMillis = t0 + i * 1_000L)
+        }
+        val (curLat, curLon) = com.example.data.hazard.RoadHazardEngine.projectPoint(baseLat, baseLon, 0f, 80.0)
+        val backOffsetCity = trailEngine.resolveBackOffsetPoint(
+            currentLat = curLat,
+            currentLon = curLon,
+            currentHeadingDeg = 0f,
+            currentSpeedKmh = 45,
+            backOffsetEnabled = true,
+            nowMillis = t0 + 8_500L
+        )
+        assertEquals(25, backOffsetCity.appliedOffsetMeters)
+        val shiftedDist = com.example.data.hazard.RoadHazardEngine.distanceMeters(
+            curLat, curLon, backOffsetCity.latitude, backOffsetCity.longitude
+        )
+        assertTrue("Expected ~25m back-offset, got $shiftedDist", shiftedDist in 23.0..27.0)
+        assertTrue("Pin should be south of current position when driving north", backOffsetCity.latitude < curLat)
+
+        val disabledOffset = trailEngine.resolveBackOffsetPoint(
+            currentLat = curLat,
+            currentLon = curLon,
+            currentHeadingDeg = 0f,
+            currentSpeedKmh = 45,
+            backOffsetEnabled = false,
+            nowMillis = t0 + 8_500L
+        )
+        assertEquals(0, disabledOffset.appliedOffsetMeters)
+
+        // 2. Speed-adaptive alert radius (Rule 3)
+        assertEquals(135, com.example.data.hazard.RoadHazardEngine.adaptiveAlertRadiusMeters(40))
+        assertEquals(450, com.example.data.hazard.RoadHazardEngine.adaptiveAlertRadiusMeters(110))
+        assertEquals(500, com.example.data.hazard.RoadHazardEngine.adaptiveAlertRadiusMeters(125))
+
+        // 3. Rule 1 (Heading filter): Northbound highway bump must NOT alert southbound car, unless bothDirections=true
+        val (northBumpLat, northBumpLon) = com.example.data.hazard.RoadHazardEngine.projectPoint(baseLat, baseLon, 0f, 100.0)
+        val directionalBump = com.example.data.hazard.RoadHazardEntity(
+            id = "h_north_bump",
+            typeId = com.example.data.hazard.RoadHazardType.SPEED_BUMP.id,
+            titleAr = com.example.data.hazard.RoadHazardType.SPEED_BUMP.labelAr,
+            latitude = northBumpLat,
+            longitude = northBumpLon,
+            headingDeg = 0f,
+            bothDirections = false
+        )
+        val alertEngine = com.example.data.hazard.RoadHazardEngine()
+        val approachingNorth = alertEngine.evaluateApproaching(
+            hazards = listOf(directionalBump),
+            currentLat = baseLat,
+            currentLon = baseLon,
+            currentHeadingDeg = 0f,
+            currentSpeedKmh = 45,
+            nowMillis = 2_000_000L
+        )
+        assertNotNull(approachingNorth)
+        assertTrue(approachingNorth!!.shouldPlayAudioNow)
+        assertTrue(approachingNorth.distanceMeters in 95..105)
+
+        // Opposite direction from north of the bump driving south (180°) -> ignored
+        val (northOfBumpLat, northOfBumpLon) = com.example.data.hazard.RoadHazardEngine.projectPoint(northBumpLat, northBumpLon, 0f, 100.0)
+        val oppositeEngine = com.example.data.hazard.RoadHazardEngine()
+        assertNull(
+            oppositeEngine.evaluateApproaching(
+                hazards = listOf(directionalBump),
+                currentLat = northOfBumpLat,
+                currentLon = northOfBumpLon,
+                currentHeadingDeg = 180f,
+                currentSpeedKmh = 45,
+                nowMillis = 2_000_000L
+            )
+        )
+        // Same southbound approach with bothDirections=true -> alerts
+        val biDirBump = directionalBump.copy(id = "h_bidir", bothDirections = true)
+        assertNotNull(
+            oppositeEngine.evaluateApproaching(
+                hazards = listOf(biDirBump),
+                currentLat = northOfBumpLat,
+                currentLon = northOfBumpLon,
+                currentHeadingDeg = 180f,
+                currentSpeedKmh = 45,
+                nowMillis = 2_000_500L
+            )
+        )
+
+        // 4. Rule 2 (Parallel street & receding check): point 55m east of road must NOT alert
+        val (aheadLat, aheadLon) = com.example.data.hazard.RoadHazardEngine.projectPoint(baseLat, baseLon, 0f, 100.0)
+        val (parallelLat, parallelLon) = com.example.data.hazard.RoadHazardEngine.projectPoint(aheadLat, aheadLon, 90f, 55.0)
+        val parallelHazard = com.example.data.hazard.RoadHazardEntity(
+            id = "h_parallel",
+            typeId = com.example.data.hazard.RoadHazardType.POTHOLE.id,
+            titleAr = com.example.data.hazard.RoadHazardType.POTHOLE.labelAr,
+            latitude = parallelLat,
+            longitude = parallelLon,
+            headingDeg = 0f,
+            bothDirections = true
+        )
+        val parallelEngine = com.example.data.hazard.RoadHazardEngine()
+        assertNull(
+            parallelEngine.evaluateApproaching(
+                hazards = listOf(parallelHazard),
+                currentLat = baseLat,
+                currentLon = baseLon,
+                currentHeadingDeg = 0f,
+                currentSpeedKmh = 45,
+                nowMillis = 2_100_000L
+            )
+        )
+
+        // 5. Rule 4 (Cooldown): after passing (<15m) or dismissing, stopped car at traffic light does NOT re-alert
+        val cooldownEngine = com.example.data.hazard.RoadHazardEngine()
+        val firstHit = cooldownEngine.evaluateApproaching(
+            hazards = listOf(directionalBump),
+            currentLat = baseLat,
+            currentLon = baseLon,
+            currentHeadingDeg = 0f,
+            currentSpeedKmh = 45,
+            nowMillis = 3_000_000L
+        )
+        assertNotNull(firstHit)
+        assertTrue(firstHit!!.shouldPlayAudioNow)
+        // Second evaluation while still approaching: banner stays visible, audio NOT repeated
+        val (closerLat, closerLon) = com.example.data.hazard.RoadHazardEngine.projectPoint(baseLat, baseLon, 0f, 35.0)
+        val secondHit = cooldownEngine.evaluateApproaching(
+            hazards = listOf(directionalBump),
+            currentLat = closerLat,
+            currentLon = closerLon,
+            currentHeadingDeg = 0f,
+            currentSpeedKmh = 40,
+            nowMillis = 3_003_000L
+        )
+        assertNotNull(secondHit)
+        assertFalse(secondHit!!.shouldPlayAudioNow)
+        // Pass over bump (<15m) -> enters passed cooldown
+        val (overLat, overLon) = com.example.data.hazard.RoadHazardEngine.projectPoint(northBumpLat, northBumpLon, 180f, 8.0)
+        assertNull(
+            cooldownEngine.evaluateApproaching(
+                hazards = listOf(directionalBump),
+                currentLat = overLat,
+                currentLon = overLon,
+                currentHeadingDeg = 0f,
+                currentSpeedKmh = 20,
+                nowMillis = 3_006_000L
+            )
+        )
+        // Even if GPS drifts back 25m south while stuck at nearby signal -> stays suppressed
+        val (driftBackLat, driftBackLon) = com.example.data.hazard.RoadHazardEngine.projectPoint(northBumpLat, northBumpLon, 180f, 25.0)
+        assertNull(
+            cooldownEngine.evaluateApproaching(
+                hazards = listOf(directionalBump),
+                currentLat = driftBackLat,
+                currentLon = driftBackLon,
+                currentHeadingDeg = 0f,
+                currentSpeedKmh = 10,
+                nowMillis = 3_015_000L
+            )
+        )
+
+        // 6. Rule 5 (Speed-conditional Radar): <= limit -> CALM_VISUAL (silent); > limit -> OVERSPEED_CRITICAL (voice)
+        val (radarLat, radarLon) = com.example.data.hazard.RoadHazardEngine.projectPoint(baseLat, baseLon, 0f, 300.0)
+        val radar100 = com.example.data.hazard.RoadHazardEntity(
+            id = "h_radar_100",
+            typeId = com.example.data.hazard.RoadHazardType.RADAR.id,
+            titleAr = com.example.data.hazard.RoadHazardType.RADAR.labelAr,
+            latitude = radarLat,
+            longitude = radarLon,
+            headingDeg = 0f,
+            bothDirections = false,
+            radarSpeedLimitKmh = 100
+        )
+        val radarEngineCalm = com.example.data.hazard.RoadHazardEngine()
+        val calmAlert = radarEngineCalm.evaluateApproaching(
+            hazards = listOf(radar100),
+            currentLat = baseLat,
+            currentLon = baseLon,
+            currentHeadingDeg = 0f,
+            currentSpeedKmh = 95,
+            nowMillis = 4_000_000L
+        )
+        assertNotNull(calmAlert)
+        assertEquals(com.example.data.hazard.RadarAlertSeverity.CALM_VISUAL, calmAlert!!.radarSeverity)
+        assertFalse(calmAlert.shouldPlayAudioNow)
+
+        val radarEngineFast = com.example.data.hazard.RoadHazardEngine()
+        val fastAlert = radarEngineFast.evaluateApproaching(
+            hazards = listOf(radar100),
+            currentLat = baseLat,
+            currentLon = baseLon,
+            currentHeadingDeg = 0f,
+            currentSpeedKmh = 118,
+            nowMillis = 4_000_000L
+        )
+        assertNotNull(fastAlert)
+        assertEquals(com.example.data.hazard.RadarAlertSeverity.OVERSPEED_CRITICAL, fastAlert!!.radarSeverity)
+        assertTrue(fastAlert.shouldPlayAudioNow)
+
+        // 7. Arabic voice announcer formatting, map HTML pins hook, & Settings search discovery
+        val radarVoice = com.example.data.hazard.RoadHazardVoiceAnnouncer.buildArabicAnnouncement(fastAlert)
+        assertTrue(radarVoice.contains("ساهر"))
+        assertTrue(radarVoice.contains("100"))
+        assertTrue(radarVoice.contains("300"))
+
+        val mapHtml = buildLiveGoogleTileMapHtml(24.7136, 46.6753, 0f, 16, LiveMapStyleMode.NIGHT_TRAFFIC)
+        assertTrue(mapHtml.contains("window.setRoadHazards"))
+        assertTrue(mapHtml.contains("hazardLayer"))
+
+        val searchSaher = com.example.ui.screens.SettingsSearchCatalog.search("ساهر")
+        assertTrue(searchSaher.any { it.subTab == com.example.ui.screens.SettingsSubTab.ROAD_HAZARDS })
+        val searchBump = com.example.ui.screens.SettingsSearchCatalog.search("مطب")
+        assertTrue(searchBump.any { it.subTab == com.example.ui.screens.SettingsSubTab.ROAD_HAZARDS })
+
+        val defaults = CockpitSettings()
+        assertTrue(defaults.showHomeRoadHazardButton)
+        assertTrue(defaults.roadHazardAlertsEnabled)
+        assertTrue(defaults.roadHazardVoiceEnabled)
+        assertTrue(defaults.roadHazardBackOffsetEnabled)
+        assertFalse(defaults.roadHazardShockDetectionEnabled)
+        assertEquals(0.40f, clampMiddleWidgetScale(0.10f, "road_hazard_quick"), 0.001f)
+        assertEquals(2.80f, clampMiddleWidgetScale(4.50f, "road_hazard_quick"), 0.001f)
+    }
 }
+
 
 

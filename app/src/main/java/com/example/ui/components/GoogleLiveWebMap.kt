@@ -26,8 +26,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.data.hazard.RoadHazardEntity
 import java.io.ByteArrayInputStream
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val ALLOWED_WEB_MAP_TILE_HOSTS = setOf(
     "localhost",
@@ -110,6 +113,7 @@ fun GoogleLiveWebMap(
     zoomLevel: Int,
     styleMode: LiveMapStyleMode,
     recenterToken: Int,
+    roadHazards: List<RoadHazardEntity> = emptyList(),
     onZoomChangedByUser: (Int) -> Unit = {},
     onMapTileLoadFallback: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -310,6 +314,37 @@ fun GoogleLiveWebMap(
         )
     }
 
+    LaunchedEffect(isPageReady, roadHazards) {
+        if (!isPageReady) return@LaunchedEffect
+        val arr = JSONArray()
+        roadHazards.take(250).forEach { h ->
+            if (!h.latitude.isFinite() || !h.longitude.isFinite()) return@forEach
+            val type = h.type
+            val shortLabel = buildString {
+                append(h.displayTitleAr.take(18))
+                if (h.radarSpeedLimitKmh != null) {
+                    append(" ")
+                    append(h.radarSpeedLimitKmh)
+                }
+            }
+            arr.put(
+                JSONObject().apply {
+                    put("id", h.id)
+                    put("lat", h.latitude)
+                    put("lon", h.longitude)
+                    put("sym", type.mapSymbol)
+                    put("color", type.mapColorHex)
+                    put("label", shortLabel)
+                }
+            )
+        }
+        val payload = arr.toString()
+        webView.evaluateJavascript(
+            "if(window.setRoadHazards){window.setRoadHazards($payload);}",
+            null
+        )
+    }
+
     DisposableEffect(webView) {
         onDispose {
             try {
@@ -364,6 +399,10 @@ internal fun buildLiveGoogleTileMapHtml(
   #carWrap { position: absolute; width: 48px; height: 48px; margin-left: -24px; margin-top: -24px; pointer-events: none; z-index: 20; transition: left 180ms linear, top 180ms linear; }
   #carPulse { position: absolute; inset: 6px; border-radius: 50%; background: rgba(229,184,75,0.28); border: 1.5px solid rgba(229,184,75,0.65); animation: pulse 2s infinite; }
   #carArrow { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; transition: transform 180ms linear; }
+  #hazardLayer { position: absolute; inset: 0; pointer-events: none; z-index: 16; }
+  .hz-pin { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+  .hz-dot { width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 900; color: #FFFFFF; border: 2px solid #FFFFFF; box-shadow: 0 2px 8px rgba(0,0,0,0.65); }
+  .hz-lbl { margin-top: 2px; font-family: sans-serif; font-size: 10px; font-weight: 700; color: #F8FAFC; background: rgba(8,12,20,0.84); border: 1px solid rgba(255,255,255,0.22); padding: 1px 5px; border-radius: 6px; white-space: nowrap; }
   @keyframes pulse { 0% { transform: scale(0.85); opacity: 0.9; } 70% { transform: scale(1.45); opacity: 0.15; } 100% { transform: scale(0.85); opacity: 0.9; } }
   #statusPill { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 24; font-family: sans-serif; font-size: 12px; font-weight: bold; color: #F8FAFC; background: rgba(10,15,24,0.86); border: 1px solid rgba(229,184,75,0.55); padding: 7px 14px; border-radius: 12px; cursor: pointer; }
   #statusPill.hidden { display: none; }
@@ -373,6 +412,7 @@ internal fun buildLiveGoogleTileMapHtml(
 <body>
 <div id="map">
   <div id="tileLayer" class="${if (initialStyle == LiveMapStyleMode.NIGHT_TRAFFIC) "night-filter" else "day-filter"}"></div>
+  <div id="hazardLayer"></div>
   <div id="carWrap">
     <div id="carPulse"></div>
     <div id="carArrow">
@@ -400,11 +440,14 @@ internal fun buildLiveGoogleTileMapHtml(
   };
   var mapEl = document.getElementById('map');
   var tileLayer = document.getElementById('tileLayer');
+  var hazardLayer = document.getElementById('hazardLayer');
   var carWrap = document.getElementById('carWrap');
   var carArrow = document.getElementById('carArrow');
   var statusPill = document.getElementById('statusPill');
   var attrEl = document.getElementById('attr');
   var activeTiles = new Map();
+  var roadHazards = [];
+  var hazardNodes = new Map();
   var loadedTileCount = 0;
   var activeProviderTier = 0;
 
@@ -528,6 +571,47 @@ internal fun buildLiveGoogleTileMapHtml(
     carWrap.style.left = carX + 'px';
     carWrap.style.top = carY + 'px';
     carArrow.style.transform = 'rotate(' + state.bearing + 'deg)';
+
+    if (hazardLayer) {
+      var seenHz = new Set();
+      for (var i = 0; i < roadHazards.length; i++) {
+        var hz = roadHazards[i];
+        var hx = lonToPx(hz.lon, z) - topLeftX;
+        var hy = latToPx(hz.lat, z) - topLeftY;
+        var visible = (hx >= -60 && hx <= w + 60 && hy >= -60 && hy <= h + 60);
+        var existing = hazardNodes.get(hz.id);
+        if (!visible) {
+          if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+          hazardNodes.delete(hz.id);
+          continue;
+        }
+        seenHz.add(hz.id);
+        if (!existing) {
+          var pin = document.createElement('div');
+          pin.className = 'hz-pin';
+          var dot = document.createElement('div');
+          dot.className = 'hz-dot';
+          dot.style.backgroundColor = hz.color || '#F59E0B';
+          dot.textContent = hz.sym || '!';
+          var lbl = document.createElement('div');
+          lbl.className = 'hz-lbl';
+          lbl.textContent = hz.label || '';
+          pin.appendChild(dot);
+          if (hz.label) pin.appendChild(lbl);
+          hazardLayer.appendChild(pin);
+          hazardNodes.set(hz.id, pin);
+          existing = pin;
+        }
+        existing.style.left = hx + 'px';
+        existing.style.top = hy + 'px';
+      }
+      hazardNodes.forEach(function(node, id) {
+        if (!seenHz.has(id)) {
+          if (node.parentNode) node.parentNode.removeChild(node);
+          hazardNodes.delete(id);
+        }
+      });
+    }
   }
 
   function panBy(dx, dy) {
@@ -639,6 +723,15 @@ internal fun buildLiveGoogleTileMapHtml(
     state.autoFollow = true;
     state.centerLat = state.lat;
     state.centerLon = state.lon;
+    render();
+  };
+
+  window.setRoadHazards = function(list) {
+    roadHazards = Array.isArray(list) ? list : [];
+    hazardNodes.forEach(function(node) {
+      if (node.parentNode) node.parentNode.removeChild(node);
+    });
+    hazardNodes.clear();
     render();
   };
 

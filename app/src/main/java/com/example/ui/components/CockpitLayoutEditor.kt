@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.TireRepair
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -503,6 +504,7 @@ fun CockpitLayoutEditorContent(
                     "vehicle_badge" to Triple("أيقونة اسم السيارة (هافال H9)", Icons.Rounded.Edit, settings.showHomeVehicleBadge),
                     "themes_4k" to Triple("أيقونة الثيمات 4K", Icons.Rounded.Wallpaper, settings.showHomeThemesShortcut),
                     "smart_advisor" to Triple("أيقونة المستشار الذكي", Icons.Rounded.AutoAwesome, settings.showHomeSmartAdvisor),
+                    "road_hazard_quick" to Triple("زر حفظ نقاط التحذير السريع", Icons.Rounded.Warning, settings.showHomeRoadHazardButton),
                     "speedometer" to Triple("عداد السرعة وحد الطريق", Icons.Rounded.Speed, settings.showHomeSpeedometer),
                     "prayer_qibla" to Triple("الصلاة القادمة واتجاه القبلة", Icons.Rounded.Mosque, settings.showHomePrayerWidget),
                     "weather_widget" to Triple("الطقس ودرجة الحرارة", Icons.Rounded.WbSunny, settings.showHomeWeatherWidget),

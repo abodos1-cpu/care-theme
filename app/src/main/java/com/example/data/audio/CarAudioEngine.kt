@@ -327,6 +327,8 @@ class CarAudioEngine(
         }
     }
 
+    private var duckJob: Job? = null
+
     fun setVolume(volume: Float) {
         val clamped = if (volume.isFinite()) volume.coerceIn(0f, 1f) else 0.85f
         _state.update { it.copy(volume = clamped) }
@@ -334,6 +336,35 @@ class CarAudioEngine(
             try {
                 mediaPlayer?.setVolume(clamped, clamped)
             } catch (_: Exception) {
+            }
+        }
+    }
+
+    /**
+     * Temporarily lowers internal radio/Quran playback volume during a road-hazard alert
+     * without ever pausing or interrupting continuous recitation/Adhkar.
+     */
+    fun duckTemporarily(durationMs: Long = 3_600L, duckFactor: Float = 0.22f) {
+        if (isReleased.get()) return
+        val clampedFactor = duckFactor.coerceIn(0.10f, 0.70f)
+        duckJob?.cancel()
+        launchOnPlayerDispatcher {
+            try {
+                val ducked = (_state.value.volume * clampedFactor).coerceIn(0.05f, 1f)
+                mediaPlayer?.setVolume(ducked, ducked)
+            } catch (_: Exception) {
+            }
+        }
+        duckJob = scope.launch {
+            delay(durationMs.coerceIn(800L, 10_000L))
+            if (!isReleased.get()) {
+                val restoreVol = _state.value.volume
+                launchOnPlayerDispatcher {
+                    try {
+                        mediaPlayer?.setVolume(restoreVol, restoreVol)
+                    } catch (_: Exception) {
+                    }
+                }
             }
         }
     }
@@ -593,6 +624,7 @@ class CarAudioEngine(
         if (!isReleased.compareAndSet(false, true)) return
         playbackRequestSeq.incrementAndGet()
         tickerJob?.cancel()
+        duckJob?.cancel()
         _state.update { it.copy(isPlaying = false, isBuffering = false) }
         try {
             scope.launch(playerDispatcher) {
