@@ -1,4 +1,4 @@
-name: Build Haval H9 APK
+name: Build care-theme APK
 
 on:
   push:
@@ -162,12 +162,13 @@ jobs:
           fi
           "$GRADLE_CMD" :app:testDebugUnitTest --tests com.example.ExampleUnitTest --no-daemon --no-configuration-cache --console=plain 2>&1 | tee "$LOG"
           "$GRADLE_CMD" assembleDebug -PciVersionCode="$EFFECTIVE_CODE" --no-daemon --no-configuration-cache --stacktrace --console=plain 2>&1 | tee -a "$LOG"
+          cp app/build/outputs/apk/debug/app-debug.apk care-theme.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v6
         with:
-          name: Haval-H9-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: care-theme
+          path: care-theme.apk
 
       - name: Publish Direct APK to GitHub Releases
         shell: bash
