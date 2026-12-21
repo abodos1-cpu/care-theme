@@ -17,19 +17,21 @@ class RoadShockDetector(
     private val currentSpeedProvider: () -> Int,
     private val onStrongShockDetected: (peakGForce: Float) -> Unit
 ) {
-    private val sensorManager = context.applicationContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    private val appContext = context.applicationContext
+    private val sensorManager: SensorManager? by lazy {
+        appContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    }
     private var started = false
     private var usingLinearAcceleration = false
     private val gravityEstimate = FloatArray(3)
     private var hasGravityEstimate = false
     private var lastTriggerMillis = 0L
 
-    val hasHardwareSensor: Boolean
-        get() {
-            val sm = sensorManager ?: return false
-            return sm.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) != null ||
-                sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
-        }
+    val hasHardwareSensor: Boolean by lazy {
+        val sm = sensorManager ?: return@lazy false
+        sm.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) != null ||
+            sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
+    }
 
     private val listener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {

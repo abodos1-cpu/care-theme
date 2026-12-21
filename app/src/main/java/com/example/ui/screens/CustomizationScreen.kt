@@ -195,6 +195,9 @@ fun CustomizationScreen(
     onOpenRoadHazardManager: () -> Unit = {},
     onExportRoadHazardsPack: () -> Unit = {},
     onImportRoadHazardsPack: () -> Unit = {},
+    isInteractiveHelpModeEnabled: Boolean = false,
+    onOpenHelpCenter: () -> Unit = {},
+    onActiveMainTabChanged: (SettingsMainTab) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val accent = LocalCockpitAccent.current
@@ -265,6 +268,7 @@ fun CustomizationScreen(
         listState.scrollToItem(0)
     }
     LaunchedEffect(activeMainTab) {
+        onActiveMainTabChanged(activeMainTab)
         if (activeMainTab == SettingsMainTab.LAUNCHER_UPDATES && appUpdateState is UpdateCheckState.Idle) {
             onCheckUpdatesOnly()
         }
@@ -276,7 +280,7 @@ fun CustomizationScreen(
             .testTag("customization_screen"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Pinned Search Bar + Level-1 Main Tabs + Level-2 Sub-Tabs
+        // Pinned Search Bar + Help Button + Level-1 Main Tabs + Level-2 Sub-Tabs
         SettingsNavigationHeader(
             searchQuery = searchQuery,
             onSearchQueryChange = { searchQuery = it },
@@ -284,6 +288,8 @@ fun CustomizationScreen(
             activeSubTab = activeSubTab,
             cardGlassColor = cardGlassColor,
             hasUpdateAvailable = appUpdateState is UpdateCheckState.UpdateAvailable,
+            isInteractiveHelpModeEnabled = isInteractiveHelpModeEnabled,
+            onOpenHelpCenter = onOpenHelpCenter,
             onSelectMainTab = { tab ->
                 activeMainTab = tab
                 onSelectSection(

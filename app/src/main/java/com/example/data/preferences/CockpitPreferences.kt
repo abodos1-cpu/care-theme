@@ -565,7 +565,9 @@ data class CockpitSettings(
     val roadHazardAlertsEnabled: Boolean = true,
     val roadHazardVoiceEnabled: Boolean = true,
     val roadHazardBackOffsetEnabled: Boolean = true,
-    val roadHazardShockDetectionEnabled: Boolean = false
+    val roadHazardShockDetectionEnabled: Boolean = false,
+    val onboardingTourCompleted: Boolean = false,
+    val interactiveHelpModeEnabled: Boolean = false
 )
 
 class CockpitPreferencesRepository(private val context: Context) {
@@ -718,6 +720,8 @@ class CockpitPreferencesRepository(private val context: Context) {
         val ROAD_HAZARD_VOICE_ENABLED = booleanPreferencesKey("road_hazard_voice_enabled")
         val ROAD_HAZARD_BACK_OFFSET_ENABLED = booleanPreferencesKey("road_hazard_back_offset_enabled")
         val ROAD_HAZARD_SHOCK_DETECTION_ENABLED = booleanPreferencesKey("road_hazard_shock_detection_enabled")
+        val ONBOARDING_TOUR_COMPLETED = booleanPreferencesKey("onboarding_tour_completed")
+        val INTERACTIVE_HELP_MODE_ENABLED = booleanPreferencesKey("interactive_help_mode_enabled")
     }
 
     val settingsFlow: Flow<CockpitSettings> = context.cockpitDataStore.data
@@ -975,7 +979,9 @@ class CockpitPreferencesRepository(private val context: Context) {
             roadHazardAlertsEnabled = prefs[Keys.ROAD_HAZARD_ALERTS_ENABLED] ?: true,
             roadHazardVoiceEnabled = prefs[Keys.ROAD_HAZARD_VOICE_ENABLED] ?: true,
             roadHazardBackOffsetEnabled = prefs[Keys.ROAD_HAZARD_BACK_OFFSET_ENABLED] ?: true,
-            roadHazardShockDetectionEnabled = prefs[Keys.ROAD_HAZARD_SHOCK_DETECTION_ENABLED] ?: false
+            roadHazardShockDetectionEnabled = prefs[Keys.ROAD_HAZARD_SHOCK_DETECTION_ENABLED] ?: false,
+            onboardingTourCompleted = prefs[Keys.ONBOARDING_TOUR_COMPLETED] ?: false,
+            interactiveHelpModeEnabled = prefs[Keys.INTERACTIVE_HELP_MODE_ENABLED] ?: false
         )
     }
 
@@ -2009,5 +2015,13 @@ class CockpitPreferencesRepository(private val context: Context) {
 
     suspend fun setRoadHazardShockDetectionEnabled(enabled: Boolean) {
         updatePrefs { it[Keys.ROAD_HAZARD_SHOCK_DETECTION_ENABLED] = enabled }
+    }
+
+    suspend fun setOnboardingTourCompleted(completed: Boolean) {
+        updatePrefs { it[Keys.ONBOARDING_TOUR_COMPLETED] = completed }
+    }
+
+    suspend fun setInteractiveHelpModeEnabled(enabled: Boolean) {
+        updatePrefs { it[Keys.INTERACTIVE_HELP_MODE_ENABLED] = enabled }
     }
 }

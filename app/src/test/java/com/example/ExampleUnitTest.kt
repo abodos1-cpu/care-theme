@@ -1684,6 +1684,63 @@ class ExampleUnitTest {
         assertEquals(0.40f, clampMiddleWidgetScale(0.10f, "road_hazard_quick"), 0.001f)
         assertEquals(2.80f, clampMiddleWidgetScale(4.50f, "road_hazard_quick"), 0.001f)
     }
+
+    @Test
+    fun interactiveAppGuide_coversAllTabsAndRespectsDrivingSafety() {
+        val tourSteps = com.example.ui.components.InteractiveAppGuideCatalog.tourSteps
+        assertEquals(10, tourSteps.size)
+
+        com.example.ui.CockpitDestination.entries.forEach { dest ->
+            assertTrue(
+                "Tour should cover destination $dest",
+                tourSteps.any { it.destination == dest }
+            )
+            val help = com.example.ui.components.InteractiveAppGuideCatalog.helpForMainTab(dest)
+            assertTrue(help.titleAr.isNotBlank())
+            assertTrue(help.summaryAr.isNotBlank())
+            assertTrue(help.highlightsAr.isNotEmpty())
+        }
+
+        com.example.ui.screens.SettingsMainTab.entries.forEach { tab ->
+            val help = com.example.ui.components.InteractiveAppGuideCatalog.helpForSettingsTab(tab)
+            assertTrue(help.titleAr.isNotBlank())
+            assertTrue(help.summaryAr.isNotBlank())
+            assertTrue(help.highlightsAr.isNotEmpty())
+        }
+
+        assertTrue(
+            com.example.ui.components.InteractiveAppGuideCatalog.shouldAutoPromptOnboarding(
+                onboardingTourCompleted = false,
+                speedKmh = 0,
+                alreadyEvaluatedThisLaunch = false
+            )
+        )
+        assertFalse(
+            com.example.ui.components.InteractiveAppGuideCatalog.shouldAutoPromptOnboarding(
+                onboardingTourCompleted = false,
+                speedKmh = 25,
+                alreadyEvaluatedThisLaunch = false
+            )
+        )
+        assertFalse(
+            com.example.ui.components.InteractiveAppGuideCatalog.shouldAutoPromptOnboarding(
+                onboardingTourCompleted = true,
+                speedKmh = 0,
+                alreadyEvaluatedThisLaunch = false
+            )
+        )
+        assertFalse(
+            com.example.ui.components.InteractiveAppGuideCatalog.shouldAutoPromptOnboarding(
+                onboardingTourCompleted = false,
+                speedKmh = 0,
+                alreadyEvaluatedThisLaunch = true
+            )
+        )
+
+        val defaults = CockpitSettings()
+        assertFalse(defaults.onboardingTourCompleted)
+        assertFalse(defaults.interactiveHelpModeEnabled)
+    }
 }
 
 

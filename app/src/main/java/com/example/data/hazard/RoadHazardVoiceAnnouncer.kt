@@ -16,7 +16,9 @@ class RoadHazardVoiceAnnouncer(
     private val onDuckInternalAudio: (durationMs: Long) -> Unit
 ) {
     private val appContext = context.applicationContext
-    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val audioManager: AudioManager? by lazy {
+        appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
     private val isReady = AtomicBoolean(false)
     private val isReleased = AtomicBoolean(false)
 

@@ -261,7 +261,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         telemetryManager.state.value.isDemoSimulationActive
 
     private val weatherFlow = MutableStateFlow<WeatherUiState>(WeatherUiState.Loading)
-    private val clockFlow = MutableStateFlow(buildClockDateState())
+    private val clockFlow = MutableStateFlow(ClockDateState())
     private val locationPermissionFlow = MutableStateFlow(false)
     private val deviceAppsFlow = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     private val deviceAppsLoadingFlow = MutableStateFlow(true)
@@ -354,6 +354,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     private val pendingQuickHazardCaptureFlow = MutableStateFlow<PendingQuickHazardCapture?>(null)
     private val roadShockPromptFlow = MutableStateFlow<RoadShockPromptState?>(null)
     private val roadHazardStatusMessageFlow = MutableStateFlow<String?>(null)
+    private val hasShockHardwareSensorFlow = MutableStateFlow(false)
     @Volatile
     private var lastQuickCaptureRawCoords: Pair<Double, Double>? = null
 
@@ -362,14 +363,14 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         activeRoadHazardAlertFlow,
         pendingQuickHazardCaptureFlow,
         roadShockPromptFlow,
-        roadHazardStatusMessageFlow
-    ) { hazards, activeAlert, pendingCapture, shockPrompt, statusMessage ->
+        combine(roadHazardStatusMessageFlow, hasShockHardwareSensorFlow) { msg, hasSensor -> msg to hasSensor }
+    ) { hazards, activeAlert, pendingCapture, shockPrompt, (statusMessage, hasShockSensor) ->
         RoadHazardUiBundle(
             hazards = hazards,
             activeAlert = activeAlert,
             pendingQuickCapture = pendingCapture,
             shockPrompt = shockPrompt,
-            hasShockHardwareSensor = roadShockDetector.hasHardwareSensor,
+            hasShockHardwareSensor = hasShockSensor,
             statusMessageAr = statusMessage
         )
     }
@@ -377,7 +378,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Lazily,
-            initialValue = RoadHazardUiBundle(hasShockHardwareSensor = roadShockDetector.hasHardwareSensor)
+            initialValue = RoadHazardUiBundle()
         )
 
     private var lastHandledStreetEventId: Long = 0L
@@ -672,6 +673,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             val initialSettings = prefsRepo.settingsFlow.first()
             maintenanceRepo.ensureSeeded(initialSettings.odometerKm)
             roadHazardRepo.initialize()
+            hasShockHardwareSensorFlow.value = roadShockDetector.hasHardwareSensor
             delay(1_600L)
             connectivityMonitor.startMonitoring()
             telemetryManager.startCompassUpdates()
@@ -1084,6 +1086,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 
     private fun startClockTicker() {
         viewModelScope.launch(Dispatchers.Default) {
+            clockFlow.value = buildClockDateState()
             while (isActive) {
                 delay(1000L)
                 val next = buildClockDateState()
@@ -2499,6 +2502,14 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 
     fun setRoadHazardShockDetectionEnabled(enabled: Boolean) {
         viewModelScope.launch { prefsRepo.setRoadHazardShockDetectionEnabled(enabled) }
+    }
+
+    fun setOnboardingTourCompleted(completed: Boolean) {
+        viewModelScope.launch { prefsRepo.setOnboardingTourCompleted(completed) }
+    }
+
+    fun setInteractiveHelpModeEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setInteractiveHelpModeEnabled(enabled) }
     }
 
     override fun onCleared() {

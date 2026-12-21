@@ -153,26 +153,28 @@ fun HavalCockpitTheme(
         )
     }
 
-    val colorScheme = darkColorScheme(
-        primary = accentPalette.primary,
-        onPrimary = ObsidianBlack,
-        primaryContainer = accentPalette.primarySoft,
-        onPrimaryContainer = accentPalette.primary,
-        secondary = accentPalette.secondary,
-        onSecondary = ObsidianBlack,
-        secondaryContainer = CockpitCardElevated,
-        onSecondaryContainer = textColors.primary,
-        tertiary = StatusCool,
-        background = ObsidianBlack,
-        onBackground = textColors.primary,
-        surface = CockpitSurface,
-        onSurface = textColors.primary,
-        surfaceVariant = CockpitCard,
-        onSurfaceVariant = textColors.secondary,
-        outline = CockpitOutline,
-        error = StatusCritical,
-        onError = ObsidianBlack
-    )
+    val colorScheme = remember(accentPalette, textColors) {
+        darkColorScheme(
+            primary = accentPalette.primary,
+            onPrimary = ObsidianBlack,
+            primaryContainer = accentPalette.primarySoft,
+            onPrimaryContainer = accentPalette.primary,
+            secondary = accentPalette.secondary,
+            onSecondary = ObsidianBlack,
+            secondaryContainer = CockpitCardElevated,
+            onSecondaryContainer = textColors.primary,
+            tertiary = StatusCool,
+            background = ObsidianBlack,
+            onBackground = textColors.primary,
+            surface = CockpitSurface,
+            onSurface = textColors.primary,
+            surfaceVariant = CockpitCard,
+            onSurfaceVariant = textColors.secondary,
+            outline = CockpitOutline,
+            error = StatusCritical,
+            onError = ObsidianBlack
+        )
+    }
 
     CompositionLocalProvider(
         LocalCockpitAccent provides accentPalette,

@@ -227,9 +227,12 @@ class CarAudioEngine(
     private val _state = MutableStateFlow(MusicPlayerState())
     val state: StateFlow<MusicPlayerState> = _state.asStateFlow()
 
-    private val playerDispatcher: ExecutorCoroutineDispatcher = Executors
-        .newSingleThreadExecutor { r -> Thread(r, "HavalAudioPlayerThread").apply { isDaemon = true } }
-        .asCoroutineDispatcher()
+    private val playerDispatcherLazy = lazy {
+        Executors
+            .newSingleThreadExecutor { r -> Thread(r, "HavalAudioPlayerThread").apply { isDaemon = true } }
+            .asCoroutineDispatcher()
+    }
+    private val playerDispatcher: ExecutorCoroutineDispatcher get() = playerDispatcherLazy.value
     private val playbackRequestSeq = AtomicLong(0L)
     private val localTrackSeq = AtomicLong(0L)
     private val isReleased = AtomicBoolean(false)
@@ -626,6 +629,10 @@ class CarAudioEngine(
         tickerJob?.cancel()
         duckJob?.cancel()
         _state.update { it.copy(isPlaying = false, isBuffering = false) }
+        if (!playerDispatcherLazy.isInitialized()) {
+            releasePlayerOnWorker()
+            return
+        }
         try {
             scope.launch(playerDispatcher) {
                 releasePlayerOnWorker()

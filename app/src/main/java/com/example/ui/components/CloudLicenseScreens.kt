@@ -107,7 +107,7 @@ fun CloudAuthSignInGate(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManagerLazy = remember(context) { lazy { CredentialManager.create(context) } }
     val accent = LocalCockpitAccent.current
     val textColors = LocalCockpitTextColors.current
 
@@ -121,7 +121,7 @@ fun CloudAuthSignInGate(
         if (hasValidSignature) {
             attemptAutoSignIn(
                 context = context,
-                credentialManager = credentialManager,
+                credentialManager = credentialManagerLazy.value,
                 onAuthSuccess = onAuthSuccess,
                 onUnauthenticated = {},
                 scope = scope
@@ -206,7 +206,7 @@ fun CloudAuthSignInGate(
                             authErrorAr = ""
                             onGoogleSignInClicked(
                                 context = context,
-                                credentialManager = credentialManager,
+                                credentialManager = credentialManagerLazy.value,
                                 onAuthSuccess = {
                                     isSigningIn = false
                                     onAuthSuccess()

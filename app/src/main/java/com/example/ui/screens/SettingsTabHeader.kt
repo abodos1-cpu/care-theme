@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -53,6 +54,8 @@ internal fun SettingsNavigationHeader(
     activeSubTab: SettingsSubTab,
     cardGlassColor: Color,
     hasUpdateAvailable: Boolean = false,
+    isInteractiveHelpModeEnabled: Boolean = false,
+    onOpenHelpCenter: () -> Unit = {},
     onSelectMainTab: (SettingsMainTab) -> Unit,
     onSelectSubTab: (SettingsSubTab) -> Unit,
     modifier: Modifier = Modifier
@@ -73,55 +76,102 @@ internal fun SettingsNavigationHeader(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 1. Fast Search Bar inside Settings
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchQueryChange,
-                singleLine = true,
-                placeholder = {
-                    Text(
-                        text = "ابحث في الإعدادات... (مثال: شاصي، OBD2، ثيم، خط، حرارة، خلفية)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = textColors.secondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "بحث في الإعدادات",
-                        tint = accent.primary
-                    )
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = { onSearchQueryChange("") },
-                            modifier = Modifier.testTag("settings_search_clear_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "مسح البحث",
-                                tint = textColors.secondary
+            // 1. Fast Search Bar + Dedicated Interactive Help (?) Button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = "ابحث في الإعدادات... (شاصي، OBD2، ثيم، خط، حرارة)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = textColors.secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "بحث في الإعدادات",
+                            tint = accent.primary
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { onSearchQueryChange("") },
+                                modifier = Modifier.testTag("settings_search_clear_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "مسح البحث",
+                                    tint = textColors.secondary
+                                )
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accent.primary,
+                        unfocusedBorderColor = CockpitOutline,
+                        focusedContainerColor = CockpitCardElevated.copy(alpha = 0.85f),
+                        unfocusedContainerColor = CockpitCardElevated.copy(alpha = 0.65f),
+                        focusedTextColor = textColors.primary,
+                        unfocusedTextColor = textColors.primary,
+                        cursorColor = accent.primary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_search_input")
+                )
+
+                Surface(
+                    color = if (isInteractiveHelpModeEnabled) accent.primary else accent.primarySoft,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(
+                        width = if (isInteractiveHelpModeEnabled) 1.5.dp else 1.2.dp,
+                        color = accent.primary
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onOpenHelpCenter)
+                        .testTag("settings_interactive_help_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                            contentDescription = "الاستعلام وشرح التبويبات",
+                            tint = if (isInteractiveHelpModeEnabled) ObsidianBlack else accent.primary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                        Text(
+                            text = if (isInteractiveHelpModeEnabled) "الاستعلام مفعل" else "الاستعلام",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = if (isInteractiveHelpModeEnabled) ObsidianBlack else accent.primary,
+                            maxLines = 1
+                        )
+                        if (isInteractiveHelpModeEnabled) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(StatusOptimal)
                             )
                         }
                     }
-                },
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accent.primary,
-                    unfocusedBorderColor = CockpitOutline,
-                    focusedContainerColor = CockpitCardElevated.copy(alpha = 0.85f),
-                    unfocusedContainerColor = CockpitCardElevated.copy(alpha = 0.65f),
-                    focusedTextColor = textColors.primary,
-                    unfocusedTextColor = textColors.primary,
-                    cursorColor = accent.primary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_search_input")
-            )
+                }
+            }
 
             // 2. Level 1 — Main Category Tabs
             if (searchQuery.isBlank()) {

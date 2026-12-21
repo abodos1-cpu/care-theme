@@ -90,10 +90,15 @@ import com.example.ui.components.CockpitLayoutEditorDialog
 import com.example.ui.components.DailyVinReminderBanner
 import com.example.ui.components.DeviceActivationGateOverlay
 import com.example.ui.components.FloatingMiniMapOverlay
+import com.example.ui.components.ContextualTabHelpBanner
 import com.example.ui.components.HomeCockpitStage
+import com.example.ui.components.InteractiveAppGuideCatalog
+import com.example.ui.components.InteractiveGuidedTourOverlay
+import com.example.ui.components.InteractiveHelpControlDialog
 import com.example.ui.components.MediaScreen
 import com.example.ui.components.NavigationScreen
 import com.example.ui.components.Obd2DevicePickerDialog
+import com.example.ui.components.OnboardingWelcomePromptDialog
 import com.example.ui.components.RoadHazardApproachingBanner
 import com.example.ui.components.RoadHazardManagerDialog
 import com.example.ui.components.RoadHazardQuickSaveOverlay
@@ -112,6 +117,7 @@ import com.example.ui.screens.CustomizationSection
 import com.example.ui.screens.DeviceAppsScreen
 import com.example.ui.screens.MaintenanceDashboardScreen
 import com.example.ui.screens.PhoneDialerScreen
+import com.example.ui.screens.SettingsMainTab
 import com.example.ui.screens.VehicleTelemetryScreen
 import com.example.ui.theme.HavalCockpitTheme
 import com.example.ui.theme.LocalCockpitAccent
@@ -138,7 +144,6 @@ private sealed interface CloudAuthRuntimeState {
 fun HavalCockpitApp(viewModel: CockpitViewModel) {
     val themeSettings by viewModel.themeSettingsFlow.collectAsStateWithLifecycle()
     val appUpdateBundle by viewModel.appUpdateStateFlow.collectAsStateWithLifecycle()
-    val roadHazardUi by viewModel.roadHazardUiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val appCoroutineScope = rememberCoroutineScope()
     var currentDestination by rememberSaveable { mutableStateOf(CockpitDestination.COCKPIT) }
@@ -156,19 +161,11 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
     var showSmartAdvisorDialog by remember { mutableStateOf(false) }
     var showRoadHazardManagerDialog by remember { mutableStateOf(false) }
     var vinPromptEvaluatedThisLaunch by rememberSaveable { mutableStateOf(false) }
-    var isPostFirstFrame by remember { mutableStateOf(false) }
-    var isAmbientEffectsReady by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        withFrameNanos { }
-        withContext(Dispatchers.IO) {
-            context.imageLoader
-        }
-        isPostFirstFrame = true
-        kotlinx.coroutines.delay(700L)
-        isAmbientEffectsReady = true
-    }
+    var onboardingPromptEvaluatedThisLaunch by rememberSaveable { mutableStateOf(false) }
+    var showOnboardingWelcomeDialog by remember { mutableStateOf(false) }
+    var activeTourStepIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    var showHelpControlDialog by remember { mutableStateOf(false) }
+    var activeSettingsMainTab by rememberSaveable { mutableStateOf(SettingsMainTab.VEHICLE_SMART) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val hostActivity = context as? Activity
@@ -391,9 +388,23 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
     }
 
     BackHandler(
-        enabled = showMiniMapOverlay || isEditLayoutMode || currentDestination != CockpitDestination.COCKPIT
+        enabled = activeTourStepIndex != null ||
+            showHelpControlDialog ||
+            showOnboardingWelcomeDialog ||
+            showMiniMapOverlay ||
+            isEditLayoutMode ||
+            currentDestination != CockpitDestination.COCKPIT
     ) {
         when {
+            activeTourStepIndex != null -> {
+                activeTourStepIndex = null
+                viewModel.setOnboardingTourCompleted(true)
+            }
+            showHelpControlDialog -> showHelpControlDialog = false
+            showOnboardingWelcomeDialog -> {
+                showOnboardingWelcomeDialog = false
+                viewModel.setOnboardingTourCompleted(true)
+            }
             showMiniMapOverlay -> showMiniMapOverlay = false
             isEditLayoutMode -> isEditLayoutMode = false
             else -> {
@@ -508,7 +519,7 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
             } else {
                 val uid = activeUser?.uid
                 key(uid ?: "local_bound") {
-                    val credentialManager = remember(context) { CredentialManager.create(context) }
+                    val credentialManagerLazy = remember(context) { lazy { CredentialManager.create(context) } }
                     val authScope = rememberCoroutineScope()
                     val cloudViewModel: CloudLicenseViewModel? = if (readyRuntime != null && activeUser != null && uid != null) {
                         viewModel(
@@ -562,10 +573,10 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                     } else {
                         CloudUiState.Success(emptyList())
                     }
-                    val onSignOutCloud = remember(credentialManager, authScope, cloudViewModel) {
+                    val onSignOutCloud = remember(credentialManagerLazy, authScope, cloudViewModel) {
                         {
                             signOutGoogle(
-                                credentialManager = credentialManager,
+                                credentialManager = credentialManagerLazy.value,
                                 scope = authScope,
                                 onBeforeSignOut = {
                                     if (cloudViewModel != null) {
@@ -597,24 +608,90 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                         )
                     } else {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val roadHazardUi by viewModel.roadHazardUiState.collectAsStateWithLifecycle()
             val smartAdvisorViewModel: SmartAdvisorViewModel = viewModel()
             val advisorUiState by smartAdvisorViewModel.uiState.collectAsStateWithLifecycle()
+            var isPostFirstFrame by remember { mutableStateOf(false) }
+            var isAmbientEffectsReady by remember { mutableStateOf(false) }
 
-            LaunchedEffect(state.settings.smartAdvisorCachedReportJson, state.settings.vehicleVin) {
+            LaunchedEffect(Unit) {
+                withFrameNanos { }
+                withFrameNanos { }
+                withContext(Dispatchers.IO) {
+                    context.imageLoader
+                }
+                isPostFirstFrame = true
+                kotlinx.coroutines.delay(650L)
+                isAmbientEffectsReady = true
+            }
+
+            LaunchedEffect(
+                isPostFirstFrame,
+                state.settings.smartAdvisorCachedReportJson,
+                state.settings.vehicleVin
+            ) {
+                if (!isPostFirstFrame) return@LaunchedEffect
                 smartAdvisorViewModel.hydrateCachedReportIfNeeded(
                     cachedJson = state.settings.smartAdvisorCachedReportJson,
                     currentVin = state.settings.vehicleVin
                 )
             }
 
-            // Optional first-run VIN prompt and once-daily reminder (after first frame settles)
+            // First-run interactive welcome prompt (only when stationary/slow so it never distracts while driving)
             LaunchedEffect(
                 isAmbientEffectsReady,
+                state.settings.onboardingTourCompleted,
+                state.telemetry.speedKmh
+            ) {
+                if (!isAmbientEffectsReady) return@LaunchedEffect
+                if (
+                    InteractiveAppGuideCatalog.shouldAutoPromptOnboarding(
+                        onboardingTourCompleted = state.settings.onboardingTourCompleted,
+                        speedKmh = state.telemetry.speedKmh,
+                        alreadyEvaluatedThisLaunch = onboardingPromptEvaluatedThisLaunch
+                    )
+                ) {
+                    kotlinx.coroutines.delay(500L)
+                    if (
+                        InteractiveAppGuideCatalog.shouldAutoPromptOnboarding(
+                            onboardingTourCompleted = state.settings.onboardingTourCompleted,
+                            speedKmh = state.telemetry.speedKmh,
+                            alreadyEvaluatedThisLaunch = onboardingPromptEvaluatedThisLaunch
+                        )
+                    ) {
+                        onboardingPromptEvaluatedThisLaunch = true
+                        showOnboardingWelcomeDialog = true
+                    }
+                }
+            }
+
+            // Live tab switching as the user progresses through the interactive guided tour
+            LaunchedEffect(activeTourStepIndex) {
+                val idx = activeTourStepIndex ?: return@LaunchedEffect
+                val step = InteractiveAppGuideCatalog.tourSteps.getOrNull(idx) ?: return@LaunchedEffect
+                showMiniMapOverlay = false
+                isEditLayoutMode = false
+                customizationSection = CustomizationSection.ALL
+                currentDestination = step.destination
+                step.settingsMainTab?.let { activeSettingsMainTab = it }
+            }
+
+            // Optional first-run VIN prompt and once-daily reminder (after onboarding completes & first frame settles)
+            LaunchedEffect(
+                isAmbientEffectsReady,
+                state.settings.onboardingTourCompleted,
+                showOnboardingWelcomeDialog,
+                activeTourStepIndex,
                 state.settings.vehicleVin,
                 state.settings.vinPromptInitialShown,
                 state.settings.vinLastReminderDayKey
             ) {
-                if (!isAmbientEffectsReady || vinPromptEvaluatedThisLaunch) return@LaunchedEffect
+                if (!isAmbientEffectsReady ||
+                    vinPromptEvaluatedThisLaunch ||
+                    !state.settings.onboardingTourCompleted ||
+                    showOnboardingWelcomeDialog ||
+                    activeTourStepIndex != null
+                ) return@LaunchedEffect
                 kotlinx.coroutines.delay(900L)
                 vinPromptEvaluatedThisLaunch = true
                 val todayKey = VehicleVinDecoder.todayDayKey()
@@ -790,8 +867,38 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                     }
                                 },
                                 onSelectWeatherCity = viewModel::selectWeatherCity,
-                                onRefreshWeather = viewModel::refreshWeather
+                                onRefreshWeather = viewModel::refreshWeather,
+                                isInteractiveHelpModeEnabled = state.settings.interactiveHelpModeEnabled,
+                                onOpenHelpCenter = { showHelpControlDialog = true }
                             )
+
+                            val activeHelpInfo = remember(
+                                currentDestination,
+                                activeSettingsMainTab
+                            ) {
+                                if (currentDestination == CockpitDestination.CUSTOMIZE) {
+                                    InteractiveAppGuideCatalog.helpForSettingsTab(activeSettingsMainTab)
+                                } else {
+                                    InteractiveAppGuideCatalog.helpForMainTab(currentDestination)
+                                }
+                            }
+                            AnimatedVisibility(
+                                visible = state.settings.interactiveHelpModeEnabled && activeTourStepIndex == null,
+                                enter = fadeIn(),
+                                exit = fadeOut(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = marginDp.coerceAtLeast(6.dp), vertical = 4.dp)
+                            ) {
+                                ContextualTabHelpBanner(
+                                    helpInfo = activeHelpInfo,
+                                    onDisableHelpMode = { viewModel.setInteractiveHelpModeEnabled(false) },
+                                    onStartFullTour = {
+                                        viewModel.setOnboardingTourCompleted(true)
+                                        activeTourStepIndex = 0
+                                    }
+                                )
+                            }
 
                             Box(
                                 modifier = Modifier
@@ -1103,6 +1210,9 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                             onOpenRoadHazardManager = { showRoadHazardManagerDialog = true },
                                             onExportRoadHazardsPack = exportAndShareRoadHazards,
                                             onImportRoadHazardsPack = launchImportRoadHazards,
+                                            isInteractiveHelpModeEnabled = state.settings.interactiveHelpModeEnabled,
+                                            onOpenHelpCenter = { showHelpControlDialog = true },
+                                            onActiveMainTabChanged = { tab -> activeSettingsMainTab = tab },
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }
@@ -1478,6 +1588,72 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                 onExportSharePack = exportAndShareRoadHazards,
                                 onImportPack = launchImportRoadHazards,
                                 onDismiss = { showRoadHazardManagerDialog = false }
+                            )
+                        }
+
+                        if (showOnboardingWelcomeDialog) {
+                            OnboardingWelcomePromptDialog(
+                                onStartInteractiveTour = { enableHelpModeAfter ->
+                                    showOnboardingWelcomeDialog = false
+                                    viewModel.setOnboardingTourCompleted(true)
+                                    if (enableHelpModeAfter) {
+                                        viewModel.setInteractiveHelpModeEnabled(true)
+                                    }
+                                    activeTourStepIndex = 0
+                                },
+                                onSkipTour = { enableHelpMode ->
+                                    showOnboardingWelcomeDialog = false
+                                    viewModel.setOnboardingTourCompleted(true)
+                                    if (enableHelpMode) {
+                                        viewModel.setInteractiveHelpModeEnabled(true)
+                                    }
+                                }
+                            )
+                        }
+
+                        val currentTourIdx = activeTourStepIndex
+                        if (currentTourIdx != null) {
+                            InteractiveGuidedTourOverlay(
+                                stepIndex = currentTourIdx,
+                                steps = InteractiveAppGuideCatalog.tourSteps,
+                                onPrevious = {
+                                    activeTourStepIndex = (currentTourIdx - 1).coerceAtLeast(0)
+                                },
+                                onNext = {
+                                    val next = currentTourIdx + 1
+                                    if (next < InteractiveAppGuideCatalog.tourSteps.size) {
+                                        activeTourStepIndex = next
+                                    } else {
+                                        activeTourStepIndex = null
+                                        viewModel.setOnboardingTourCompleted(true)
+                                        currentDestination = CockpitDestination.COCKPIT
+                                    }
+                                },
+                                onFinish = { keepHelpMode ->
+                                    activeTourStepIndex = null
+                                    viewModel.setOnboardingTourCompleted(true)
+                                    if (keepHelpMode) {
+                                        viewModel.setInteractiveHelpModeEnabled(true)
+                                    }
+                                    currentDestination = CockpitDestination.COCKPIT
+                                },
+                                onDismiss = {
+                                    activeTourStepIndex = null
+                                    viewModel.setOnboardingTourCompleted(true)
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        if (showHelpControlDialog) {
+                            InteractiveHelpControlDialog(
+                                isHelpModeEnabled = state.settings.interactiveHelpModeEnabled,
+                                onToggleHelpMode = viewModel::setInteractiveHelpModeEnabled,
+                                onStartFullTour = {
+                                    viewModel.setOnboardingTourCompleted(true)
+                                    activeTourStepIndex = 0
+                                },
+                                onDismiss = { showHelpControlDialog = false }
                             )
                         }
                     }

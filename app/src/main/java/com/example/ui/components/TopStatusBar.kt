@@ -192,6 +192,8 @@ fun TopStatusBar(
     onRefreshWeather: () -> Unit,
     hasVehicleVin: Boolean = false,
     onOpenSmartAdvisor: () -> Unit = {},
+    isInteractiveHelpModeEnabled: Boolean = false,
+    onOpenHelpCenter: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val accent = LocalCockpitAccent.current
@@ -238,12 +240,23 @@ fun TopStatusBar(
                             onClick = onBackToHome,
                             onFiveSecondHold = onOpenVehicleSelector
                         )
-                        TopClockAndDateBlock(
-                            clockDate = clockDate,
-                            headingColor = textColors.heading,
-                            accentColor = accent.topIconColor,
-                            compact = true
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (isInteractiveHelpModeEnabled) {
+                                TopBarActiveHelpBadgeButton(
+                                    accentColor = accent.topIconColor,
+                                    onClick = onOpenHelpCenter
+                                )
+                            }
+                            TopClockAndDateBlock(
+                                clockDate = clockDate,
+                                headingColor = textColors.heading,
+                                accentColor = accent.topIconColor,
+                                compact = true
+                            )
+                        }
                     }
                 }
                 if (showTopLayoutEditor || showTopConnectivity || showTopMiniMap || showTopDimensions || showTopCompass) {
@@ -358,6 +371,14 @@ fun TopStatusBar(
                         modifier = Modifier.weight(1f)
                     )
 
+                    if (isInteractiveHelpModeEnabled) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        TopBarActiveHelpBadgeButton(
+                            accentColor = accent.topIconColor,
+                            onClick = onOpenHelpCenter
+                        )
+                    }
+
                     Spacer(modifier = Modifier.width(10.dp))
 
                     TopClockAndDateBlock(
@@ -369,6 +390,41 @@ fun TopStatusBar(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TopBarActiveHelpBadgeButton(
+    accentColor: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = accentColor.copy(alpha = 0.22f),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.2.dp, accentColor),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag("top_bar_active_help_button")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(StatusOptimal)
+            )
+            Text(
+                text = "؟",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                color = accentColor
+            )
         }
     }
 }
