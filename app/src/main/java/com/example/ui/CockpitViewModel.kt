@@ -68,7 +68,9 @@ import com.example.data.security.DeviceLicenseManager
 import com.example.data.security.DeviceLicenseUiState
 import com.example.data.advisor.VehicleVinDecoder
 import com.example.data.advisor.VinDecodedProfile
+import com.example.data.preferences.CustomVehicleRegistry
 import com.example.data.preferences.VehicleColorOption
+import com.example.data.preferences.VehicleModelSpec
 import com.example.data.preferences.VinVehicleMatchResult
 import com.example.data.preferences.matchVehicleModelFromVin
 import com.example.data.preferences.resolveVehicleModel
@@ -1463,17 +1465,30 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         colorId: String,
         forceRedownload: Boolean = false
     ) {
-        vehiclePackJob?.cancel()
+        CustomVehicleRegistry.loadFromDisk(getApplication())
         val model = resolveVehicleModel(modelId)
+        downloadOrGenerateVehiclePackForSpec(model, colorId, forceRedownload)
+    }
+
+    fun downloadOrGenerateVehiclePackForSpec(
+        model: VehicleModelSpec,
+        colorId: String,
+        forceRedownload: Boolean = false
+    ) {
+        vehiclePackJob?.cancel()
         val color = VehicleColorOption.fromId(colorId)
         vehiclePackJob = viewModelScope.launch(Dispatchers.IO) {
+            if (model.isDynamicVinModel) {
+                CustomVehicleRegistry.registerAndPersist(getApplication(), model)
+            }
             _vehiclePackUiState.value = VehiclePackUiState.Working(
                 modelId = model.id,
                 colorId = color.id,
                 stepIndex = 0,
-                totalSteps = 5,
-                statusAr = "جاري تحضير مجسم 360° لـ ${model.shortTitleAr} (${color.labelAr})...",
-                isAiTask = false
+                totalSteps = 10,
+                statusAr = "جاري تجهيز مجسم 360° لـ ${model.shortTitleAr} (${color.labelAr})...",
+                isAiTask = true,
+                stageIndex = 1
             )
             try {
                 Vehicle360PackManager.downloadOrGenerateVehiclePack(
@@ -1488,7 +1503,8 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 _vehiclePackUiState.value = VehiclePackUiState.Success(
                     modelId = model.id,
                     colorId = color.id,
-                    messageAr = "تم حفظ مجسم 360° لـ ${model.shortTitleAr} (${color.labelAr}) أوفلاين بنجاح ✓"
+                    messageAr = "اكتمل تجهيز وتنقية مجسم 360° لـ ${model.shortTitleAr} (${color.labelAr}) — عاين السيارة ثم اضغط حفظ ✓",
+                    readyForPreviewSave = true
                 )
             } catch (e: CancellationException) {
                 _vehiclePackUiState.value = VehiclePackUiState.Idle
@@ -1497,7 +1513,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 _vehiclePackUiState.value = VehiclePackUiState.Error(
                     modelId = model.id,
                     colorId = color.id,
-                    messageAr = e.localizedMessage ?: "تعذر تحميل مجسم 360° حالياً. تحقق من الإنترنت وحاول مجدداً."
+                    messageAr = e.localizedMessage ?: "تعذر توليد مجسم 360° حالياً. تحقق من الإنترنت وحاول مجدداً."
                 )
             }
         }
@@ -1505,6 +1521,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
 
     fun enhanceVehiclePackWithAi(modelId: String, colorId: String) {
         vehiclePackJob?.cancel()
+        CustomVehicleRegistry.loadFromDisk(getApplication())
         val model = resolveVehicleModel(modelId)
         val color = VehicleColorOption.fromId(colorId)
         vehiclePackJob = viewModelScope.launch(Dispatchers.IO) {
@@ -1606,8 +1623,12 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 make = decoded.make,
                 model = decoded.model,
                 year = decoded.modelYear,
-                vin = decoded.vin
+                vin = decoded.vin,
+                bodyClass = decoded.bodyClass
             )
+            if (match != null && match.model.isDynamicVinModel) {
+                CustomVehicleRegistry.registerAndPersist(getApplication(), match.model)
+            }
             withContext(Dispatchers.Main) {
                 onResult(decoded, match)
             }
@@ -1918,6 +1939,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                     ?: (appUpdateCheckStateFlow.value as? UpdateCheckState.UpToDate)?.apkDownloadUrl
             }
 
+            val downloadStartedAt = System.currentTimeMillis()
             apkInstallStateFlow.value = ApkInstallUiState.Downloading(0L, -1L)
             val appCtx = getApplication<Application>()
             when (
@@ -1926,7 +1948,18 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                     preferredUrl = targetUrl,
                     onProgress = { downloaded, total ->
                         if (apkInstallStateFlow.value is ApkInstallUiState.Downloading) {
-                            apkInstallStateFlow.value = ApkInstallUiState.Downloading(downloaded, total)
+                            val elapsedMs = (System.currentTimeMillis() - downloadStartedAt).coerceAtLeast(1L)
+                            val (speedBps, etaSec) = com.example.data.update.computeDownloadSpeedAndEta(
+                                downloadedBytes = downloaded,
+                                totalBytes = total,
+                                elapsedMillis = elapsedMs
+                            )
+                            apkInstallStateFlow.value = ApkInstallUiState.Downloading(
+                                downloadedBytes = downloaded,
+                                totalBytes = total,
+                                speedBytesPerSec = speedBps,
+                                estimatedSecondsRemaining = etaSec
+                            )
                         }
                     }
                 )

@@ -224,6 +224,7 @@ fun VinEntryOptionalDialog(
     onVinTextChanged: (String, Boolean) -> Unit,
     onOpenObdPicker: () -> Unit,
     onSaveProfile: (vin: String, make: String, model: String, year: String, engine: String, verifiedByObd: Boolean) -> Unit,
+    onSaveAndBuild360: ((vin: String, make: String, model: String, year: String, engine: String, verifiedByObd: Boolean) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -608,6 +609,47 @@ fun VinEntryOptionalDialog(
                         verifiedByObd = isObdMatch,
                         onConnectObdClick = onOpenObdPicker
                     )
+
+                    // Primary 360° Vehicle Generation shortcut right from VIN dialog
+                    if (onSaveAndBuild360 != null) {
+                        Button(
+                            onClick = {
+                                val normalized = VehicleVinDecoder.normalizeVin(vinInput)
+                                if (!VehicleVinDecoder.isValidVinFormat(normalized)) {
+                                    vinErrorAr = "يرجى إدخال 17 خانة صحيحة لرقم الشاصي (بدون I, O, Q)"
+                                    return@Button
+                                }
+                                onSaveAndBuild360(
+                                    normalized,
+                                    makeInput.trim(),
+                                    modelInput.trim(),
+                                    yearInput.trim(),
+                                    engineInput.trim(),
+                                    isObdMatch
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = StatusOptimal,
+                                contentColor = ObsidianBlack
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("vin_save_and_build_360_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DirectionsCar,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "حفظ وتوليد مجسم 360° لسيارتي ومعاينته ✨",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold)
+                            )
+                        }
+                    }
 
                     // Action buttons
                     Row(

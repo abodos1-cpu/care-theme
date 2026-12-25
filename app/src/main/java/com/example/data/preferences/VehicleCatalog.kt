@@ -1,8 +1,13 @@
 package com.example.data.preferences
 
+import android.content.Context
 import androidx.annotation.DrawableRes
 import com.example.R
+import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class VehicleBrand(
     val id: String,
@@ -151,7 +156,9 @@ data class VehicleModelSpec(
     val modelEn: String = "",
     val studioYear: Int = 2025,
     val bodyStyleEn: String = "SUV",
-    val searchKeywords: List<String> = emptyList()
+    val searchKeywords: List<String> = emptyList(),
+    val isDynamicVinModel: Boolean = false,
+    val customBrandNameAr: String = ""
 ) {
     val fullEnglishDescriptor: String
         get() = listOf(studioYear.toString(), makeEn, modelEn.ifBlank { shortTitleAr })
@@ -356,6 +363,57 @@ val VEHICLE_CATALOG_MODELS: List<VehicleModelSpec> = listOf(
         studioYear = 2025,
         bodyStyleEn = "mid-size 7-seater 4x4 SUV",
         searchKeywords = listOf("toyota", "fortuner", "تويوتا", "فورتشنر")
+    ),
+    VehicleModelSpec(
+        id = "toyota_yaris_2025",
+        brand = VehicleBrand.TOYOTA,
+        modelYearLabel = "2023–2026",
+        shortTitleAr = "تويوتا يارس (Yaris)",
+        subtitleAr = "سيدان اقتصادية • تحميل 360° عند الطلب",
+        variantsAr = listOf("Y", "Y Plus", "Y X"),
+        primaryDrawableRes = R.drawable.img_toyota_prado_2014,
+        nativeColor = VehicleColorOption.WHITE,
+        supports360Turntable = true,
+        isBundledOffline = false,
+        makeEn = "Toyota",
+        modelEn = "Yaris",
+        studioYear = 2025,
+        bodyStyleEn = "compact 4-door sedan",
+        searchKeywords = listOf("toyota", "yaris", "vios", "ativ", "تويوتا", "يارس", "ياريس")
+    ),
+    VehicleModelSpec(
+        id = "toyota_corolla_2025",
+        brand = VehicleBrand.TOYOTA,
+        modelYearLabel = "2021–2026",
+        shortTitleAr = "تويوتا كورولا (Corolla)",
+        subtitleAr = "سيدان عائلية • تحميل 360° عند الطلب",
+        variantsAr = listOf("XLI", "GLI", "هايبرد HEV"),
+        primaryDrawableRes = R.drawable.img_toyota_prado_2014,
+        nativeColor = VehicleColorOption.SILVER,
+        supports360Turntable = true,
+        isBundledOffline = false,
+        makeEn = "Toyota",
+        modelEn = "Corolla",
+        studioYear = 2025,
+        bodyStyleEn = "compact 4-door sedan",
+        searchKeywords = listOf("toyota", "corolla", "تويوتا", "كورولا")
+    ),
+    VehicleModelSpec(
+        id = "toyota_rav4_2025",
+        brand = VehicleBrand.TOYOTA,
+        modelYearLabel = "2021–2026",
+        shortTitleAr = "تويوتا راف فور (RAV4)",
+        subtitleAr = "كروس أوفر دفع رباعي • تحميل 360° عند الطلب",
+        variantsAr = listOf("LE", "XLE هايبرد", "أدفنشر"),
+        primaryDrawableRes = R.drawable.img_toyota_prado_2014,
+        nativeColor = VehicleColorOption.GREY,
+        supports360Turntable = true,
+        isBundledOffline = false,
+        makeEn = "Toyota",
+        modelEn = "RAV4",
+        studioYear = 2025,
+        bodyStyleEn = "compact modern crossover SUV",
+        searchKeywords = listOf("toyota", "rav4", "rav 4", "تويوتا", "راف فور", "راف4")
     ),
 
     // ======================== NISSAN ========================
@@ -675,11 +733,112 @@ val VEHICLE_CATALOG_MODELS: List<VehicleModelSpec> = listOf(
     )
 )
 
+/**
+ * Persistent in-memory + disk registry for dynamic customer vehicles created directly from any
+ * decoded VIN (e.g. "Toyota Yaris 2008", "Kia K5 2024", "Lexus ES 350 2021") so they work
+ * seamlessly across the 360° turntable, dashboard, and app restarts without bloating the APK.
+ */
+object CustomVehicleRegistry {
+    private const val PACKS_ROOT_DIR = "vehicle_packs"
+    private const val REGISTRY_FILE_NAME = "custom_models.json"
+    private val models = ConcurrentHashMap<String, VehicleModelSpec>()
+
+    @Volatile
+    private var loadedFromDisk = false
+
+    fun registerInMemory(spec: VehicleModelSpec) {
+        models[spec.id] = spec
+    }
+
+    fun get(modelId: String): VehicleModelSpec? = models[modelId]
+
+    fun allCustomModels(): List<VehicleModelSpec> = models.values.toList()
+
+    fun loadFromDisk(context: Context) {
+        if (loadedFromDisk) return
+        synchronized(this) {
+            if (loadedFromDisk) return
+            val file = File(File(context.applicationContext.filesDir, PACKS_ROOT_DIR), REGISTRY_FILE_NAME)
+            if (file.isFile && file.length() in 2..262_144) {
+                runCatching {
+                    val arr = JSONArray(file.readText())
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val id = obj.optString("id").trim()
+                        if (id.isBlank()) continue
+                        val brand = VehicleBrand.fromId(obj.optString("brandId", "toyota"))
+                        val spec = VehicleModelSpec(
+                            id = id,
+                            brand = brand,
+                            modelYearLabel = obj.optString("modelYearLabel", ""),
+                            shortTitleAr = obj.optString("shortTitleAr", id),
+                            subtitleAr = obj.optString("subtitleAr", "مجسم 360° مخصص عبر رقم الشاصي"),
+                            variantsAr = listOf(obj.optString("variantAr", "قياسي").ifBlank { "قياسي" }),
+                            primaryDrawableRes = when (brand) {
+                                VehicleBrand.TOYOTA -> R.drawable.img_toyota_prado_2014
+                                else -> R.drawable.img_h9_2026
+                            },
+                            nativeColor = VehicleColorOption.fromId(obj.optString("nativeColorId", "white")),
+                            supports360Turntable = true,
+                            isBundledOffline = false,
+                            makeEn = obj.optString("makeEn", brand.nameEn),
+                            modelEn = obj.optString("modelEn", ""),
+                            studioYear = obj.optInt("studioYear", 2024),
+                            bodyStyleEn = obj.optString("bodyStyleEn", "modern passenger car"),
+                            searchKeywords = listOf(
+                                obj.optString("makeEn", ""),
+                                obj.optString("modelEn", ""),
+                                obj.optString("shortTitleAr", "")
+                            ).filter { it.isNotBlank() },
+                            isDynamicVinModel = true,
+                            customBrandNameAr = obj.optString("customBrandNameAr", "")
+                        )
+                        models[spec.id] = spec
+                    }
+                }
+            }
+            loadedFromDisk = true
+        }
+    }
+
+    fun registerAndPersist(context: Context, spec: VehicleModelSpec) {
+        loadFromDisk(context)
+        models[spec.id] = spec
+        synchronized(this) {
+            runCatching {
+                val root = File(context.applicationContext.filesDir, PACKS_ROOT_DIR).apply { mkdirs() }
+                val file = File(root, REGISTRY_FILE_NAME)
+                val arr = JSONArray()
+                models.values.forEach { m ->
+                    arr.put(
+                        JSONObject().apply {
+                            put("id", m.id)
+                            put("brandId", m.brand.id)
+                            put("modelYearLabel", m.modelYearLabel)
+                            put("shortTitleAr", m.shortTitleAr)
+                            put("subtitleAr", m.subtitleAr)
+                            put("variantAr", m.variantsAr.firstOrNull().orEmpty())
+                            put("nativeColorId", m.nativeColor.id)
+                            put("makeEn", m.makeEn)
+                            put("modelEn", m.modelEn)
+                            put("studioYear", m.studioYear)
+                            put("bodyStyleEn", m.bodyStyleEn)
+                            put("customBrandNameAr", m.customBrandNameAr)
+                        }
+                    )
+                }
+                file.writeText(arr.toString())
+            }
+        }
+    }
+}
+
 fun resolveModelsForBrand(brand: VehicleBrand): List<VehicleModelSpec> =
     VEHICLE_CATALOG_MODELS.filter { it.brand == brand }
 
 fun resolveVehicleModel(modelId: String): VehicleModelSpec =
-    VEHICLE_CATALOG_MODELS.firstOrNull { it.id == modelId }
+    CustomVehicleRegistry.get(modelId)
+        ?: VEHICLE_CATALOG_MODELS.firstOrNull { it.id == modelId }
         ?: VEHICLE_CATALOG_MODELS.first { it.id == "haval_h9_2022" }
 
 fun searchVehicleCatalog(
@@ -703,22 +862,266 @@ fun searchVehicleCatalog(
     }
 }
 
+private val MODEL_ARABIC_NAMES: Map<String, String> = mapOf(
+    "yaris" to "يارس",
+    "corolla" to "كورولا",
+    "camry" to "كامري",
+    "avalon" to "أفالون",
+    "rav4" to "راف فور",
+    "fortuner" to "فورتشنر",
+    "hilux" to "هايلكس",
+    "prado" to "برادو",
+    "land cruiser" to "لاندكروزر",
+    "fj cruiser" to "إف جي كروزر",
+    "sequoia" to "سيكويا",
+    "innova" to "إنوفا",
+    "rush" to "راش",
+    "veloz" to "فيلوز",
+    "crown" to "كراون",
+    "patrol" to "باترول",
+    "altima" to "ألتيما",
+    "sunny" to "صني",
+    "sentra" to "سنترا",
+    "maxima" to "ماكسيما",
+    "x-trail" to "إكس تريل",
+    "kicks" to "كيكس",
+    "pathfinder" to "باثفايندر",
+    "accent" to "أكسنت",
+    "elantra" to "إلنترا",
+    "sonata" to "سوناتا",
+    "azera" to "أزيرا",
+    "tucson" to "توسان",
+    "santa fe" to "سانتافي",
+    "palisade" to "باليسيد",
+    "kona" to "كونا",
+    "creta" to "كريتا",
+    "staria" to "ستاريا",
+    "accord" to "أكورد",
+    "civic" to "سيفيك",
+    "city" to "سيتي",
+    "cr-v" to "CR-V",
+    "pilot" to "بايلوت",
+    "odyssey" to "أوديسي",
+    "taurus" to "تورس",
+    "territory" to "تيريتوري",
+    "expedition" to "إكسبيديشن",
+    "explorer" to "إكسبلورر",
+    "edge" to "إيدج",
+    "bronco" to "برونكو",
+    "mustang" to "موستانج",
+    "f-150" to "F-150",
+    "ranger" to "رينجر",
+    "tahoe" to "تاهو",
+    "yukon" to "يوكن",
+    "suburban" to "سوبربان",
+    "silverado" to "سلفرادو",
+    "sierra" to "سييرا",
+    "caprice" to "كابريس",
+    "malibu" to "ماليبو",
+    "sportage" to "سبورتاج",
+    "cerato" to "سيراتو",
+    "k5" to "K5",
+    "pegas" to "بيجاس",
+    "sorento" to "سورينتو",
+    "carnival" to "كرنفال",
+    "telluride" to "تيلورايد",
+    "cx-5" to "CX-5",
+    "cx-9" to "CX-9",
+    "mazda6" to "مازدا 6",
+    "mazda3" to "مازدا 3",
+    "es" to "ES",
+    "ls" to "LS",
+    "lx" to "LX",
+    "rx" to "RX",
+    "gx" to "GX",
+    "is" to "IS"
+)
+
+private val MAKE_ARABIC_NAMES: Map<String, String> = mapOf(
+    "toyota" to "تويوتا",
+    "haval" to "هافال",
+    "gwm" to "هافال",
+    "tank" to "تانك",
+    "nissan" to "نيسان",
+    "hyundai" to "هيونداي",
+    "ford" to "فورد",
+    "honda" to "هوندا",
+    "lexus" to "لكزس",
+    "kia" to "كيا",
+    "mazda" to "مازدا",
+    "mitsubishi" to "ميتسوبيشي",
+    "chevrolet" to "شفروليه",
+    "gmc" to "جي إم سي",
+    "cadillac" to "كاديلاك",
+    "dodge" to "دودج",
+    "jeep" to "جيب",
+    "mercedes-benz" to "مرسيدس",
+    "mercedes" to "مرسيدس",
+    "bmw" to "بي إم دبليو",
+    "audi" to "أودي",
+    "volkswagen" to "فولكس فاجن",
+    "land rover" to "لاند روفر",
+    "porsche" to "بورشه",
+    "changan" to "شانجان",
+    "geely" to "جيلي",
+    "mg" to "إم جي",
+    "chery" to "شيري",
+    "jetour" to "جيتور",
+    "byd" to "بي واي دي",
+    "suzuki" to "سوزوكي",
+    "isuzu" to "إيسوزو",
+    "subaru" to "سوبارو",
+    "genesis" to "جينيسيس",
+    "infiniti" to "إنفينيتي",
+    "tesla" to "تسلا"
+)
+
+internal fun extractCleanEnglishMake(rawMake: String): String {
+    val trimmed = rawMake.trim()
+    if (trimmed.isEmpty()) return ""
+    // Extract parenthesized English if bilingual e.g. "تويوتا (Toyota)" -> "Toyota"
+    val paren = Regex("\\(([^)]+)\\)").find(trimmed)?.groupValues?.getOrNull(1)?.trim()
+    val candidate = if (!paren.isNullOrBlank()) {
+        paren.substringBefore("/").trim()
+    } else {
+        trimmed.substringBefore("/").trim()
+    }
+    val latinOnly = candidate.replace(Regex("[^A-Za-z0-9\\s\\-]"), "").trim()
+    return if (latinOnly.isNotBlank()) {
+        latinOnly.split(Regex("\\s+")).joinToString(" ") { word ->
+            if (word.length <= 3 && word.all { it.isUpperCase() }) word
+            else word.lowercase(Locale.US).replaceFirstChar { it.titlecase(Locale.US) }
+        }
+    } else {
+        trimmed
+    }
+}
+
+internal fun inferBodyStyleEn(modelEn: String, bodyClass: String = ""): String {
+    val combined = "${modelEn.lowercase(Locale.US)} ${bodyClass.lowercase(Locale.US)}"
+    return when {
+        combined.contains("pickup") || combined.contains("truck") || combined.contains("hilux") ||
+            combined.contains("f-150") || combined.contains("f150") || combined.contains("silverado") ||
+            combined.contains("sierra") || combined.contains("ranger") || combined.contains("navara") ->
+            "4-door pickup truck"
+        combined.contains("hatchback") || combined.contains("liftback") ->
+            "compact 5-door hatchback car"
+        combined.contains("coupe") || combined.contains("mustang") || combined.contains("camaro") ||
+            combined.contains("challenger") || combined.contains("supra") ->
+            "sporty 2-door coupe"
+        combined.contains("van") || combined.contains("minivan") || combined.contains("odyssey") ||
+            combined.contains("carnival") || combined.contains("staria") || combined.contains("innova") ->
+            "family minivan MPV"
+        combined.contains("sedan") || combined.contains("saloon") ||
+            combined.contains("yaris") || combined.contains("corolla") || combined.contains("camry") ||
+            combined.contains("avalon") || combined.contains("sunny") || combined.contains("altima") ||
+            combined.contains("sentra") || combined.contains("maxima") || combined.contains("accent") ||
+            combined.contains("elantra") || combined.contains("sonata") || combined.contains("azera") ||
+            combined.contains("accord") || combined.contains("civic") || combined.contains("city") ||
+            combined.contains("taurus") || combined.contains("cerato") || combined.contains("k5") ||
+            combined.contains("pegas") || combined.contains("malibu") || combined.contains("caprice") ->
+            "compact-to-midsize 4-door sedan"
+        combined.contains("suv") || combined.contains("multipurpose") || combined.contains("crossover") ||
+            combined.contains("prado") || combined.contains("land cruiser") || combined.contains("patrol") ||
+            combined.contains("fortuner") || combined.contains("rav4") || combined.contains("tucson") ||
+            combined.contains("santa fe") || combined.contains("palisade") || combined.contains("expedition") ||
+            combined.contains("tahoe") || combined.contains("yukon") || combined.contains("tank") ||
+            combined.contains("h9") || combined.contains("h6") ->
+            "4-door SUV"
+        else -> "modern 4-door passenger car"
+    }
+}
+
+private fun slugSegment(raw: String): String =
+    raw.trim().lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "car" }.take(28)
+
 /**
- * Matches decoded VIN metadata (Make, Model, Year, and/or WMI prefix) to the closest vehicle
- * in the multi-brand catalog so customers can auto-detect & download their car in one tap.
+ * Builds an exact dynamic [VehicleModelSpec] for ANY decoded vehicle (e.g. "Toyota Yaris 2008",
+ * "Kia K5 2024", "Lexus LX600 2023") so the customer gets their real car in 360° instead of being
+ * forced into a mismatched bundled model like Prado or Haval.
+ */
+fun createDynamicVinVehicleSpec(
+    make: String,
+    model: String,
+    year: String,
+    bodyClass: String = "",
+    vin: String = "",
+    preferredColor: VehicleColorOption = VehicleColorOption.WHITE
+): VehicleModelSpec {
+    val cleanMakeEn = extractCleanEnglishMake(make).ifBlank { "Vehicle" }
+    val cleanModel = model.trim()
+    val parsedYear = year.trim().toIntOrNull()?.coerceIn(1990, 2030)
+    val makeLower = "${make.lowercase(Locale.ROOT)} ${cleanMakeEn.lowercase(Locale.US)}"
+    val cleanVin = vin.trim().uppercase(Locale.US)
+
+    val mappedBrand = when {
+        makeLower.contains("tank") || makeLower.contains("تانك") || cleanModel.lowercase(Locale.ROOT).contains("tank") -> VehicleBrand.TANK
+        makeLower.contains("haval") || makeLower.contains("gwm") || makeLower.contains("هافال") -> VehicleBrand.HAVAL
+        makeLower.contains("toyota") || makeLower.contains("تويوتا") || cleanVin.startsWith("JT") || cleanVin.startsWith("MR0") || cleanVin.startsWith("MR2") -> VehicleBrand.TOYOTA
+        makeLower.contains("nissan") || makeLower.contains("نيسان") || cleanVin.startsWith("JN") -> VehicleBrand.NISSAN
+        makeLower.contains("hyundai") || makeLower.contains("هيونداي") || makeLower.contains("هونداي") || cleanVin.startsWith("KMH") -> VehicleBrand.HYUNDAI
+        makeLower.contains("ford") || makeLower.contains("فورد") -> VehicleBrand.FORD
+        makeLower.contains("honda") || makeLower.contains("هوندا") -> VehicleBrand.HONDA
+        else -> VehicleBrand.TOYOTA
+    }
+
+    val makeAr = MAKE_ARABIC_NAMES[cleanMakeEn.lowercase(Locale.US)]
+        ?: make.substringBefore("(").trim().ifBlank { cleanMakeEn }
+    val modelAr = MODEL_ARABIC_NAMES[cleanModel.lowercase(Locale.US)] ?: cleanModel
+    val yearLabel = parsedYear?.toString().orEmpty()
+    val shortTitleAr = listOf(makeAr, modelAr, yearLabel).filter { it.isNotBlank() }.joinToString(" ")
+    val bodyStyleEn = inferBodyStyleEn(cleanModel, bodyClass)
+    val modelId = "vin_${slugSegment(cleanMakeEn)}_${slugSegment(cleanModel)}_${parsedYear ?: "custom"}"
+
+    val spec = VehicleModelSpec(
+        id = modelId,
+        brand = mappedBrand,
+        modelYearLabel = yearLabel.ifBlank { "مخصص" },
+        shortTitleAr = shortTitleAr.ifBlank { cleanModel },
+        subtitleAr = "مجسم 360° مخصص لسيارتك عبر رقم الشاصي",
+        variantsAr = listOf("قياسي", "فل كامل", "سبورت"),
+        primaryDrawableRes = when (mappedBrand) {
+            VehicleBrand.TOYOTA -> R.drawable.img_toyota_prado_2014
+            else -> R.drawable.img_h9_2026
+        },
+        nativeColor = preferredColor,
+        supports360Turntable = true,
+        isBundledOffline = false,
+        makeEn = cleanMakeEn,
+        modelEn = cleanModel,
+        studioYear = parsedYear ?: 2024,
+        bodyStyleEn = bodyStyleEn,
+        searchKeywords = listOf(cleanMakeEn, makeAr, cleanModel, modelAr, yearLabel).filter { it.isNotBlank() },
+        isDynamicVinModel = true,
+        customBrandNameAr = makeAr
+    )
+    CustomVehicleRegistry.registerInMemory(spec)
+    return spec
+}
+
+/**
+ * Matches decoded VIN metadata (Make, Model, Year, BodyClass) to either:
+ * 1) An exact model + compatible generation in [VEHICLE_CATALOG_MODELS], OR
+ * 2) A dedicated dynamic [VehicleModelSpec] for the exact car & year (e.g. Toyota Yaris 2008),
+ * NEVER falling back to an unrelated bundled model (such as Prado for a Yaris).
+ * Returns null only when the model name is completely unknown so the UI can ask/confirm cleanly.
  */
 fun matchVehicleModelFromVin(
     make: String,
     model: String,
     year: String,
-    vin: String = ""
+    vin: String = "",
+    bodyClass: String = ""
 ): VinVehicleMatchResult? {
     val rawMake = make.trim().lowercase(Locale.ROOT)
     val rawModel = model.trim().lowercase(Locale.ROOT)
     val cleanVin = vin.trim().uppercase(Locale.US)
     val parsedYear = year.trim().toIntOrNull()
 
-    val detectedBrand: VehicleBrand = when {
+    // Never fabricate a fake catalog model (e.g. Prado) when the decoded model name is blank.
+    if (rawModel.isBlank()) return null
+
+    val detectedBrand: VehicleBrand? = when {
         rawMake.contains("tank") || rawMake.contains("تانك") || rawModel.contains("tank") || rawModel.contains("تانك") -> VehicleBrand.TANK
         rawMake.contains("haval") || rawMake.contains("gwm") || rawMake.contains("هافال") || rawMake.contains("جريت وول") -> VehicleBrand.HAVAL
         rawMake.contains("toyota") || rawMake.contains("تويوتا") -> VehicleBrand.TOYOTA
@@ -727,82 +1130,114 @@ fun matchVehicleModelFromVin(
         rawMake.contains("ford") || rawMake.contains("فورد") -> VehicleBrand.FORD
         rawMake.contains("honda") || rawMake.contains("هوندا") -> VehicleBrand.HONDA
         cleanVin.startsWith("LGW") -> VehicleBrand.HAVAL
-        cleanVin.startsWith("JT") || cleanVin.startsWith("MR0") || cleanVin.startsWith("4T1") || cleanVin.startsWith("6T1") -> VehicleBrand.TOYOTA
-        cleanVin.startsWith("JN") || cleanVin.startsWith("1N4") || cleanVin.startsWith("5N1") -> VehicleBrand.NISSAN
+        cleanVin.startsWith("JT") || cleanVin.startsWith("MR0") || cleanVin.startsWith("MR2") ||
+            cleanVin.startsWith("MHF") || cleanVin.startsWith("4T1") || cleanVin.startsWith("6T1") ||
+            cleanVin.startsWith("NMT") || cleanVin.startsWith("VNK") || cleanVin.startsWith("3MY") -> VehicleBrand.TOYOTA
+        cleanVin.startsWith("JN") || cleanVin.startsWith("1N4") || cleanVin.startsWith("5N1") || cleanVin.startsWith("3N1") -> VehicleBrand.NISSAN
         cleanVin.startsWith("KMH") || cleanVin.startsWith("KM8") || cleanVin.startsWith("5NM") -> VehicleBrand.HYUNDAI
         cleanVin.startsWith("1FA") || cleanVin.startsWith("1FM") || cleanVin.startsWith("1FT") || cleanVin.startsWith("3FA") -> VehicleBrand.FORD
         cleanVin.startsWith("JHM") || cleanVin.startsWith("1HG") || cleanVin.startsWith("2HG") || cleanVin.startsWith("MRH") -> VehicleBrand.HONDA
         else -> null
-    } ?: return null
+    }
 
-    val brandModels = resolveModelsForBrand(detectedBrand)
-    if (brandModels.isEmpty()) return null
+    val decodedLabel = listOf(make, model, year).filter { it.isNotBlank() }.joinToString(" • ")
 
-    // Specific model + generation scoring
-    var bestModel: VehicleModelSpec? = null
-    var bestScore = -1
-    var matchedModelKeyword = false
+    if (detectedBrand != null) {
+        val brandModels = resolveModelsForBrand(detectedBrand)
+        var bestModel: VehicleModelSpec? = null
+        var bestScore = -1
+        var bestKeywordHits = 0
 
-    for (candidate in brandModels) {
-        var score = 0
-        val modelTokens = rawModel.split(Regex("[\\s\\-/]+")).filter { it.length >= 2 }
-        val candidateText = (candidate.modelEn + " " + candidate.shortTitleAr + " " + candidate.searchKeywords.joinToString(" "))
-            .lowercase(Locale.ROOT)
+        for (candidate in brandModels) {
+            var score = 0
+            val modelTokens = rawModel.split(Regex("[\\s\\-/]+")).filter { it.length >= 2 }
+            val candidateModelOnly = (candidate.modelEn + " " + candidate.shortTitleAr).lowercase(Locale.ROOT)
+            val candidateKeywords = candidate.searchKeywords
+                .filterNot { kw ->
+                    kw.equals(candidate.brand.nameEn, ignoreCase = true) ||
+                        kw.equals(candidate.brand.nameAr, ignoreCase = true) ||
+                        kw.all { it.isDigit() }
+                }
+                .joinToString(" ")
+                .lowercase(Locale.ROOT)
+            val candidateSearchSpace = "$candidateModelOnly $candidateKeywords"
 
-        var keywordHits = 0
-        if (rawModel.isNotBlank()) {
+            var keywordHits = 0
             if (candidate.modelEn.isNotBlank() && rawModel.contains(candidate.modelEn.lowercase(Locale.ROOT))) {
-                score += 60
+                score += 65
                 keywordHits++
             }
             for (tok in modelTokens) {
-                if (candidateText.contains(tok)) {
-                    score += 24
+                if (tok == "toyota" || tok == "nissan" || tok == "hyundai" || tok == "ford" || tok == "honda" || tok == "haval") {
+                    continue
+                }
+                if (candidateSearchSpace.contains(tok)) {
+                    score += 28
                     keywordHits++
                 }
             }
+
+            if (keywordHits == 0) continue
+
+            // Explicit Land Cruiser vs Prado disambiguation
+            val mentionsPrado = rawModel.contains("prado") || rawModel.contains("برادو")
+            val mentionsLandCruiser = rawModel.contains("land cruiser") || rawModel.contains("landcruiser") || rawModel.contains("لاندكروزر")
+            if (mentionsLandCruiser && !mentionsPrado) {
+                if (candidate.id == "toyota_landcruiser_300") score += 45
+                if (candidate.id.startsWith("toyota_prado")) score -= 35
+            }
+            if (mentionsPrado && candidate.id.startsWith("toyota_prado")) {
+                score += 40
+            }
+
+            // Year generation preference
+            if (parsedYear != null) {
+                val yearDiff = kotlin.math.abs(candidate.studioYear - parsedYear)
+                score += (20 - yearDiff * 3).coerceAtLeast(0)
+                if (candidate.id == "haval_h9_2026" && parsedYear >= 2025) score += 25
+                if (candidate.id == "haval_h9_2022" && parsedYear in 2018..2024) score += 25
+                if (mentionsPrado && candidate.id == "toyota_prado_2025" && parsedYear >= 2024) score += 25
+                if (mentionsPrado && candidate.id == "toyota_prado_2014" && parsedYear in 2014..2023) score += 25
+                if (mentionsPrado && candidate.id == "toyota_prado_2012" && parsedYear <= 2013) score += 25
+                if (candidate.id == "nissan_patrol_y63" && parsedYear >= 2025) score += 25
+                if (candidate.id == "nissan_patrol_y62" && parsedYear in 2010..2024) score += 25
+            }
+
+            if (score > bestScore) {
+                bestScore = score
+                bestModel = candidate
+                bestKeywordHits = keywordHits
+            }
         }
 
-        // Explicit Land Cruiser vs Prado disambiguation
-        val mentionsPrado = rawModel.contains("prado") || rawModel.contains("برادو")
-        val mentionsLandCruiser = rawModel.contains("land cruiser") || rawModel.contains("landcruiser") || rawModel.contains("لاندكروزر")
-        if (mentionsLandCruiser && !mentionsPrado) {
-            if (candidate.id == "toyota_landcruiser_300") score += 45
-            if (candidate.id.startsWith("toyota_prado")) score -= 25
-        }
-        if (mentionsPrado && candidate.id.startsWith("toyota_prado")) {
-            score += 40
-        }
-
-        // Year generation preference for multi-generation models (only when relevant to matched family)
-        if (parsedYear != null && (keywordHits > 0 || rawModel.isBlank())) {
-            val yearDiff = kotlin.math.abs(candidate.studioYear - parsedYear)
-            score += (20 - yearDiff * 3).coerceAtLeast(0)
-            if (candidate.id == "haval_h9_2026" && parsedYear >= 2025) score += 25
-            if (candidate.id == "haval_h9_2022" && parsedYear in 2018..2024) score += 25
-            if (mentionsPrado && candidate.id == "toyota_prado_2025" && parsedYear >= 2024) score += 25
-            if (mentionsPrado && candidate.id == "toyota_prado_2014" && parsedYear in 2014..2023) score += 25
-            if (mentionsPrado && candidate.id == "toyota_prado_2012" && parsedYear <= 2013) score += 25
-            if (candidate.id == "nissan_patrol_y63" && parsedYear >= 2025) score += 25
-            if (candidate.id == "nissan_patrol_y62" && parsedYear in 2010..2024) score += 25
-        }
-
-        if (score > bestScore) {
-            bestScore = score
-            bestModel = candidate
-            matchedModelKeyword = keywordHits > 0
+        // Only bind to a static catalog model when BOTH model family AND generation year are compatible.
+        // Example: Toyota Yaris 2008 has a 17-year gap from Yaris 2025, so it gets its own authentic 2008 dynamic spec!
+        if (bestModel != null && bestKeywordHits > 0) {
+            val yearCompatible = parsedYear == null || kotlin.math.abs(bestModel.studioYear - parsedYear) <= 4
+            if (yearCompatible) {
+                return VinVehicleMatchResult(
+                    model = bestModel,
+                    confidenceAr = "مطابقة دقيقة برقم الشاصي ✓",
+                    isExactModelMatch = true,
+                    decodedLabelAr = decodedLabel
+                )
+            }
         }
     }
 
-    val chosen = bestModel ?: brandModels.first()
-    val decodedLabel = listOf(make, model, year).filter { it.isNotBlank() }.joinToString(" • ")
-        .ifBlank { "${detectedBrand.nameAr} ${year.ifBlank { "" }}".trim() }
-
+    // Create a dedicated exact dynamic VehicleModelSpec for this specific car & year!
+    val dynamicSpec = createDynamicVinVehicleSpec(
+        make = make.ifBlank { detectedBrand?.nameEn ?: "" },
+        model = model,
+        year = year,
+        bodyClass = bodyClass,
+        vin = vin
+    )
     return VinVehicleMatchResult(
-        model = chosen,
-        confidenceAr = if (matchedModelKeyword) "مطابقة دقيقة برقم الشاصي ✓" else "تعرّف على الشركة (${detectedBrand.nameAr})",
-        isExactModelMatch = matchedModelKeyword,
-        decodedLabelAr = decodedLabel
+        model = dynamicSpec,
+        confidenceAr = "تعرّف دقيق برقم الشاصي (تجهيز 360° مخصص) ✓",
+        isExactModelMatch = true,
+        decodedLabelAr = decodedLabel.ifBlank { dynamicSpec.shortTitleAr }
     )
 }
 

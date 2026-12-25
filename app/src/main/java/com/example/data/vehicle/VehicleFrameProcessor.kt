@@ -202,7 +202,7 @@ object VehicleFrameProcessor {
             if (y + 1 < h) enqueueIfBg(idx + w)
         }
 
-        // Single-pass soft edge feathering on immediate neighbors of cleared background
+        // Single-pass soft edge feathering + background fringe decontamination on immediate border neighbors
         for (y in 1 until h - 1) {
             val row = y * w
             for (x in 1 until w - 1) {
@@ -214,14 +214,91 @@ object VehicleFrameProcessor {
                         val frac = ((dist - hardThreshold).toFloat() / (softThreshold - hardThreshold).toFloat())
                             .coerceIn(0f, 1f)
                         val oldAlpha = Color.alpha(pixels[idx])
-                        val newAlpha = (oldAlpha * frac).roundToInt().coerceIn(0, 255)
+                        val newAlpha = (oldAlpha * frac * frac).roundToInt().coerceIn(0, 255)
                         pixels[idx] = (newAlpha shl 24) or (pixels[idx] and 0x00FFFFFF)
                     }
                 }
             }
         }
 
+        // Connected-component purification: keep only the main vehicle body & large attached parts,
+        // stripping tiny floating noise specks, stray shadow fragments, or detached watermarks (< 0.35% area).
+        removeFloatingArtifactSpeckles(pixels, w, h)
+
         bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+    }
+
+    /**
+     * Removes small detached opaque islands (e.g. stray studio floor dots, edge artifacts, corner marks)
+     * by keeping only the largest connected foreground component(s) while clearing isolated speckles.
+     */
+    private fun removeFloatingArtifactSpeckles(pixels: IntArray, w: Int, h: Int) {
+        val total = w * h
+        if (total <= 0) return
+        val minKeepPixels = max(48, (total * 0.0035f).roundToInt())
+        val compId = IntArray(total)
+        val queue = IntArray(total)
+        val compSizes = ArrayList<Int>(32)
+        compSizes.add(0) // 1-based indexing
+        var currentComp = 0
+        var largestCompSize = 0
+
+        for (start in 0 until total) {
+            if (compId[start] != 0) continue
+            val alpha = (pixels[start] ushr 24) and 0xFF
+            if (alpha <= 24) continue
+
+            currentComp++
+            var head = 0
+            var tail = 0
+            compId[start] = currentComp
+            queue[tail++] = start
+
+            while (head < tail) {
+                val idx = queue[head++]
+                val x = idx % w
+                val y = idx / w
+                if (x > 0) {
+                    val n = idx - 1
+                    if (compId[n] == 0 && ((pixels[n] ushr 24) and 0xFF) > 24) {
+                        compId[n] = currentComp
+                        queue[tail++] = n
+                    }
+                }
+                if (x + 1 < w) {
+                    val n = idx + 1
+                    if (compId[n] == 0 && ((pixels[n] ushr 24) and 0xFF) > 24) {
+                        compId[n] = currentComp
+                        queue[tail++] = n
+                    }
+                }
+                if (y > 0) {
+                    val n = idx - w
+                    if (compId[n] == 0 && ((pixels[n] ushr 24) and 0xFF) > 24) {
+                        compId[n] = currentComp
+                        queue[tail++] = n
+                    }
+                }
+                if (y + 1 < h) {
+                    val n = idx + w
+                    if (compId[n] == 0 && ((pixels[n] ushr 24) and 0xFF) > 24) {
+                        compId[n] = currentComp
+                        queue[tail++] = n
+                    }
+                }
+            }
+            compSizes.add(tail)
+            if (tail > largestCompSize) largestCompSize = tail
+        }
+
+        if (largestCompSize < minKeepPixels) return
+        val keepThreshold = max(minKeepPixels, (largestCompSize * 0.06f).roundToInt())
+        for (i in 0 until total) {
+            val cid = compId[i]
+            if (cid != 0 && compSizes[cid] < keepThreshold) {
+                pixels[i] = pixels[i] and 0x00FFFFFF
+            }
+        }
     }
 
     private fun findOpaqueSubjectBounds(bitmap: Bitmap): Rect? {

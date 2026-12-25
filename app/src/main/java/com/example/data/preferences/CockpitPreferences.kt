@@ -571,6 +571,10 @@ data class CockpitSettings(
 )
 
 class CockpitPreferencesRepository(private val context: Context) {
+    init {
+        CustomVehicleRegistry.loadFromDisk(context)
+    }
+
     private suspend inline fun updatePrefs(crossinline block: (MutablePreferences) -> Unit) {
         withContext(NonCancellable + Dispatchers.IO) {
             context.cockpitDataStore.edit { prefs -> block(prefs) }
@@ -946,7 +950,11 @@ class CockpitPreferencesRepository(private val context: Context) {
             preferredPhoneAppPackage = prefs[Keys.PREFERRED_PHONE_APP_PACKAGE].orEmpty().trim().take(128),
             preferredNavigationAppPackage = prefs[Keys.PREFERRED_NAVIGATION_APP_PACKAGE].orEmpty().trim().take(128),
             selectedVehicleBrandId = VehicleBrand.fromId(prefs[Keys.SELECTED_VEHICLE_BRAND_ID] ?: "haval").id,
-            selectedVehicleModelId = resolveVehicleModel(prefs[Keys.SELECTED_VEHICLE_MODEL_ID] ?: "haval_h9_2022").id,
+            selectedVehicleModelId = run {
+                CustomVehicleRegistry.loadFromDisk(context)
+                val rawId = prefs[Keys.SELECTED_VEHICLE_MODEL_ID] ?: "haval_h9_2022"
+                if (rawId.startsWith("vin_")) rawId else resolveVehicleModel(rawId).id
+            },
             selectedVehicleVariantAr = prefs[Keys.SELECTED_VEHICLE_VARIANT_AR]?.trim()?.take(48)?.takeIf { it.isNotBlank() } ?: "بلاك إيديشن",
             selectedVehicleColorId = VehicleColorOption.fromId(prefs[Keys.SELECTED_VEHICLE_COLOR_ID] ?: "black").id,
             weatherIconStyle = WeatherIconStyle.fromId(

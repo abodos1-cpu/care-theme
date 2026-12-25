@@ -1858,6 +1858,104 @@ class ExampleUnitTest {
         )
         assertEquals(0.4f, working.progress, 0.001f)
     }
+
+    @Test
+    fun otaDownloadSpeedAndEtaFormattingTest() {
+        // Warm-up guard before 400ms elapsed
+        val warmup = com.example.data.update.computeDownloadSpeedAndEta(
+            downloadedBytes = 100_000L,
+            totalBytes = 10_000_000L,
+            elapsedMillis = 200L
+        )
+        assertEquals(0L, warmup.first)
+        assertNull(warmup.second)
+
+        // 5 MB of 10 MB in 5 seconds -> 1 MB/s, ~5 seconds remaining
+        val halfway = com.example.data.update.computeDownloadSpeedAndEta(
+            downloadedBytes = 5_000_000L,
+            totalBytes = 10_000_000L,
+            elapsedMillis = 5_000L
+        )
+        assertEquals(1_000_000L, halfway.first)
+        assertEquals(5L, halfway.second)
+
+        // Progress fraction clamping
+        val downloading = com.example.data.update.ApkInstallUiState.Downloading(
+            downloadedBytes = 25_000_000L,
+            totalBytes = 50_000_000L,
+            speedBytesPerSec = 1_000_000L,
+            estimatedSecondsRemaining = 25L
+        )
+        assertEquals(0.5f, downloading.progressFraction ?: -1f, 0.001f)
+
+        val unknownSize = com.example.data.update.ApkInstallUiState.Downloading(
+            downloadedBytes = 1_000_000L,
+            totalBytes = -1L
+        )
+        assertNull(unknownSize.progressFraction)
+
+        // Arabic ETA labels
+        assertEquals("جاري حساب المدة...", com.example.data.update.formatDownloadEtaAr(null))
+        assertEquals("ثوانٍ قليلة متبقية", com.example.data.update.formatDownloadEtaAr(2L))
+        assertEquals("المتبقي ~45 ثانية", com.example.data.update.formatDownloadEtaAr(45L))
+        assertEquals("المتبقي ~2 دقيقة", com.example.data.update.formatDownloadEtaAr(120L))
+        assertEquals("المتبقي ~2 د 5 ث", com.example.data.update.formatDownloadEtaAr(125L))
+    }
+
+    @Test
+    fun dynamicVinYarisAndAnyCarMatchingTest() {
+        // User's exact case: Toyota Yaris 2008 must NEVER match Toyota Prado!
+        val yaris2008 = com.example.data.preferences.matchVehicleModelFromVin(
+            make = "تويوتا (Toyota)",
+            model = "Yaris",
+            year = "2008",
+            vin = "MR2B29F3480000001"
+        )
+        assertNotNull(yaris2008)
+        assertEquals("vin_toyota_yaris_2008", yaris2008!!.model.id)
+        assertEquals("تويوتا يارس 2008", yaris2008.model.shortTitleAr)
+        assertEquals(2008, yaris2008.model.studioYear)
+        assertTrue(yaris2008.model.isDynamicVinModel)
+        assertFalse(yaris2008.model.isBundledOffline)
+        assertTrue(yaris2008.model.bodyStyleEn.contains("sedan", ignoreCase = true))
+        assertEquals(yaris2008.model.id, com.example.data.preferences.resolveVehicleModel(yaris2008.model.id).id)
+
+        // Newer Toyota Yaris 2025 matches the Yaris catalog entry (not bundled, ready for 360 generation)
+        val yaris2025 = com.example.data.preferences.matchVehicleModelFromVin(
+            make = "Toyota",
+            model = "Yaris",
+            year = "2025",
+            vin = "MR2B29F34S0000001"
+        )
+        assertEquals("toyota_yaris_2025", yaris2025?.model?.id)
+        assertFalse(yaris2025?.model?.isBundledOffline == true)
+
+        // Blank model must return null (NEVER fabricate Prado or Haval!)
+        val blankModel = com.example.data.preferences.matchVehicleModelFromVin(
+            make = "تويوتا (Toyota)",
+            model = "",
+            year = "2008",
+            vin = "MR2B29F3480000001"
+        )
+        assertNull(blankModel)
+
+        // Non-catalog global brand (e.g. Kia K5 2024) gets its own dynamic 360 spec
+        val kiaK5 = com.example.data.preferences.matchVehicleModelFromVin(
+            make = "Kia",
+            model = "K5",
+            year = "2024",
+            vin = "KNAG34J72R5000001"
+        )
+        assertNotNull(kiaK5)
+        assertEquals("vin_kia_k5_2024", kiaK5!!.model.id)
+        assertEquals("كيا K5 2024", kiaK5.model.shortTitleAr)
+        assertTrue(kiaK5.model.isDynamicVinModel)
+
+        // Offline GCC Toyota Yaris WMI (MR2) + 2008 year code ('8')
+        val offlineYaris = com.example.data.advisor.VehicleVinDecoder.decodeOffline("MR2B29F3480000001")
+        assertTrue(offlineYaris.make.contains("Toyota", ignoreCase = true))
+        assertEquals("2008", offlineYaris.modelYear)
+    }
 }
 
 

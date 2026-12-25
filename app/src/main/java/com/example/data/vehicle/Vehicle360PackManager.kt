@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.Immutable
+import com.example.data.preferences.CustomVehicleRegistry
 import com.example.data.preferences.VehicleColorOption
 import com.example.data.preferences.VehicleModelSpec
 import com.example.data.preferences.resolveVehicleModel
@@ -100,7 +101,8 @@ sealed interface VehiclePackUiState {
         val stepIndex: Int,
         val totalSteps: Int,
         val statusAr: String,
-        val isAiTask: Boolean
+        val isAiTask: Boolean,
+        val stageIndex: Int = 1
     ) : VehiclePackUiState {
         val progress: Float
             get() = if (totalSteps <= 0) 0f else (stepIndex.toFloat() / totalSteps.toFloat()).coerceIn(0f, 1f)
@@ -109,7 +111,8 @@ sealed interface VehiclePackUiState {
     data class Success(
         val modelId: String,
         val colorId: String,
-        val messageAr: String
+        val messageAr: String,
+        val readyForPreviewSave: Boolean = false
     ) : VehiclePackUiState
 
     data class Error(
@@ -289,6 +292,9 @@ object Vehicle360PackManager {
         forceRedownload: Boolean = false,
         onProgress: (VehiclePackUiState.Working) -> Unit
     ): CachedVehiclePackFiles = withContext(Dispatchers.IO) {
+        if (model.isDynamicVinModel) {
+            CustomVehicleRegistry.registerAndPersist(context, model)
+        }
         if (!forceRedownload) {
             resolveCachedPack(context, model.id, color.id)?.let { return@withContext it }
         }
@@ -301,9 +307,10 @@ object Vehicle360PackManager {
                 modelId = model.id,
                 colorId = color.id,
                 stepIndex = 0,
-                totalSteps = 5,
-                statusAr = "جاري فحص مكتبة السيارات السحابية لـ ${model.shortTitleAr}...",
-                isAiTask = false
+                totalSteps = 10,
+                statusAr = "جاري فحص مكتبة الصور لـ ${model.shortTitleAr}...",
+                isAiTask = false,
+                stageIndex = 1
             )
         )
 
@@ -324,7 +331,8 @@ object Vehicle360PackManager {
         }
 
         // Step 2: Seamless On-Demand Studio 360° Generation via Firebase AI Logic (gemini-nano-banana-2.1)
-        // Generate FRONT_SIDE first as visual anchor, then remaining 4 angles referencing the anchor for exact consistency.
+        // Generate FRONT_SIDE first as visual anchor, then remaining 4 angles referencing the anchor for exact consistency,
+        // running multi-pass background/artifact purification + wheel-baseline alignment on every angle.
         val generationOrder = listOf(
             VehicleAngleKey.FRONT_SIDE,
             VehicleAngleKey.FRONT,
@@ -332,6 +340,7 @@ object Vehicle360PackManager {
             VehicleAngleKey.REAR_SIDE,
             VehicleAngleKey.REAR
         )
+        val totalSubSteps = generationOrder.size * 2
         var anchorBitmap: Bitmap? = null
         try {
             for ((index, angle) in generationOrder.withIndex()) {
@@ -339,10 +348,11 @@ object Vehicle360PackManager {
                     VehiclePackUiState.Working(
                         modelId = model.id,
                         colorId = color.id,
-                        stepIndex = index,
-                        totalSteps = generationOrder.size,
-                        statusAr = "جاري تجهيز مجسم 360° (${index + 1}/5): ${angle.labelAr} • ${color.labelAr}",
-                        isAiTask = true
+                        stepIndex = index * 2,
+                        totalSteps = totalSubSteps,
+                        statusAr = "توليد صورة ${model.shortTitleAr} (${index + 1}/5): ${angle.labelAr} • ${color.labelAr}",
+                        isAiTask = true,
+                        stageIndex = 1
                     )
                 )
                 val rawGenerated = VehicleAiImageEnhancer.generateStudioAngle(
@@ -350,6 +360,17 @@ object Vehicle360PackManager {
                     color = color,
                     angle = angle,
                     referenceBitmap = anchorBitmap
+                )
+                onProgress(
+                    VehiclePackUiState.Working(
+                        modelId = model.id,
+                        colorId = color.id,
+                        stepIndex = index * 2 + 1,
+                        totalSteps = totalSubSteps,
+                        statusAr = "تنقية الشوائب ومحاذاة الكفرات 360° (${index + 1}/5): ${angle.labelAr}...",
+                        isAiTask = true,
+                        stageIndex = 2
+                    )
                 )
                 val normalized = VehicleFrameProcessor.normalizeStudioFrame(
                     source = rawGenerated,
@@ -373,10 +394,21 @@ object Vehicle360PackManager {
                     throw IllegalStateException("تعذر حفظ زاوية (${angle.labelAr}) في الذاكرة المحلية.")
                 }
             }
+            onProgress(
+                VehiclePackUiState.Working(
+                    modelId = model.id,
+                    colorId = color.id,
+                    stepIndex = totalSubSteps,
+                    totalSteps = totalSubSteps,
+                    statusAr = "تجهيز المعاينة التفاعلية 360° لـ ${model.shortTitleAr}...",
+                    isAiTask = true,
+                    stageIndex = 3
+                )
+            )
             runCatching { File(dir, AI_MARKER_FILE).delete() }
             bumpRevision()
             resolveCachedPack(context, model.id, color.id)
-                ?: throw IllegalStateException("اكتمل التحميل ولكن تعذر التحقق من ملفات الـ 360°.")
+                ?: throw IllegalStateException("اكتمل التوليد ولكن تعذر التحقق من ملفات الـ 360°.")
         } finally {
             anchorBitmap?.recycle()
         }

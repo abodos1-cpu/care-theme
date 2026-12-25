@@ -154,6 +154,7 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
     var showLayoutEditorDialog by remember { mutableStateOf(false) }
     var showObdDeviceDialog by remember { mutableStateOf(false) }
     var showVehicleSelectorDialog by remember { mutableStateOf(false) }
+    var autoStartVin360Pipeline by remember { mutableStateOf(false) }
     var showNavAppPickerDialog by remember { mutableStateOf(false) }
     var showVinEntryDialog by remember { mutableStateOf(false) }
     var isVinFirstTimeModal by remember { mutableStateOf(false) }
@@ -1408,7 +1409,9 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                             VehicleSelectorDialog(
                                 settings = state.settings,
                                 packUiState = vehiclePackState,
+                                autoStartVinPipeline = autoStartVin360Pipeline,
                                 onDownloadVehiclePack = viewModel::downloadOrGenerateVehiclePack,
+                                onDownloadVehiclePackForSpec = viewModel::downloadOrGenerateVehiclePackForSpec,
                                 onEnhanceVehiclePackWithAi = viewModel::enhanceVehiclePackWithAi,
                                 onRestoreOriginalPack = viewModel::restoreOriginalVehiclePack,
                                 onDeleteCachedPack = viewModel::deleteCachedVehiclePack,
@@ -1418,6 +1421,7 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                 onConfirmSelection = viewModel::setSelectedVehicleProfile,
                                 onDismiss = {
                                     viewModel.clearVehiclePackStatus()
+                                    autoStartVin360Pipeline = false
                                     showVehicleSelectorDialog = false
                                 }
                             )
@@ -1469,6 +1473,20 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                 onOpenObdPicker = {
                                     showVinEntryDialog = false
                                     openObdPickerWithPermission()
+                                },
+                                onSaveAndBuild360 = { vin, make, model, year, engine, verifiedByObd ->
+                                    viewModel.saveVehicleVinProfile(
+                                        vin = vin,
+                                        make = make,
+                                        model = model,
+                                        year = year,
+                                        engine = engine,
+                                        verifiedByObd = verifiedByObd
+                                    )
+                                    showVinEntryDialog = false
+                                    showDailyVinReminderBanner = false
+                                    autoStartVin360Pipeline = true
+                                    showVehicleSelectorDialog = true
                                 },
                                 onSaveProfile = { vin, make, model, year, engine, verifiedByObd ->
                                     viewModel.saveVehicleVinProfile(

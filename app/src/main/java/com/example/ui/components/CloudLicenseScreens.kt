@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,6 +42,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -56,12 +60,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import java.util.Locale
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import kotlinx.coroutines.delay
@@ -942,6 +948,127 @@ private fun DeviceIdSnippetCard(
 }
 
 @Composable
+internal fun OtaLiveDownloadProgressCard(
+    downloading: ApkInstallUiState.Downloading,
+    modifier: Modifier = Modifier
+) {
+    val accent = LocalCockpitAccent.current
+    val textColors = LocalCockpitTextColors.current
+    val rawFraction = downloading.progressFraction
+    val animatedProgress by animateFloatAsState(
+        targetValue = rawFraction ?: 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "ota_download_progress"
+    )
+    val downloadedMb = downloading.downloadedBytes / (1024f * 1024f)
+    val totalMb = if (downloading.totalBytes > 0L) downloading.totalBytes / (1024f * 1024f) else null
+    val percentInt = rawFraction?.let { (it * 100f).toInt().coerceIn(0, 100) }
+    val etaText = com.example.data.update.formatDownloadEtaAr(downloading.estimatedSecondsRemaining)
+    val speedText = if (downloading.speedBytesPerSec > 0L) {
+        val mbPerSec = downloading.speedBytesPerSec / (1024f * 1024f)
+        if (mbPerSec >= 1f) {
+            String.format(Locale.US, "%.1f MB/s", mbPerSec)
+        } else {
+            String.format(Locale.US, "%d KB/s", (downloading.speedBytesPerSec / 1024L).coerceAtLeast(1L))
+        }
+    } else {
+        ""
+    }
+
+    Surface(
+        color = CockpitCardElevated,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.2.dp, accent.primary.copy(alpha = 0.65f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("lock_screen_ota_progress_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = accent.primary
+                    )
+                    Text(
+                        text = "جاري تنزيل التحديث المباشر...",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = textColors.heading
+                    )
+                }
+                Text(
+                    text = if (percentInt != null) "$percentInt%" else String.format(Locale.US, "%.1f MB", downloadedMb),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = accent.primary
+                )
+            }
+
+            if (rawFraction != null) {
+                LinearProgressIndicator(
+                    progress = { animatedProgress },
+                    color = accent.primary,
+                    trackColor = CockpitOutline,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                )
+            } else {
+                LinearProgressIndicator(
+                    color = accent.primary,
+                    trackColor = CockpitOutline,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = etaText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = accent.primary
+                )
+                Text(
+                    text = buildString {
+                        if (totalMb != null) {
+                            append(String.format(Locale.US, "%.1f / %.1f MB", downloadedMb, totalMb))
+                        } else {
+                            append(String.format(Locale.US, "%.1f MB", downloadedMb))
+                        }
+                        if (speedText.isNotEmpty()) {
+                            append(" • ")
+                            append(speedText)
+                        }
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                    color = textColors.secondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun OtaUpdateLockScreenButton(
     appUpdateState: UpdateCheckState,
     apkInstallState: ApkInstallUiState,
@@ -949,8 +1076,11 @@ private fun OtaUpdateLockScreenButton(
 ) {
     val accent = LocalCockpitAccent.current
     val textColors = LocalCockpitTextColors.current
+    if (apkInstallState is ApkInstallUiState.Downloading) {
+        OtaLiveDownloadProgressCard(downloading = apkInstallState)
+        return
+    }
     val isUpdating = appUpdateState is UpdateCheckState.Checking ||
-        apkInstallState is ApkInstallUiState.Downloading ||
         apkInstallState is ApkInstallUiState.Installing
 
     OutlinedButton(
@@ -971,7 +1101,6 @@ private fun OtaUpdateLockScreenButton(
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = when (apkInstallState) {
-                is ApkInstallUiState.Downloading -> "جاري تنزيل التحديث المباشر..."
                 is ApkInstallUiState.Installing -> "جاري تجهيز التثبيت..."
                 is ApkInstallUiState.Failed -> apkInstallState.messageAr
                 else -> when (appUpdateState) {

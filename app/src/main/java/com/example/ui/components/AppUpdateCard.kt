@@ -367,7 +367,7 @@ fun AppUpdateCard(
                                     trackColor = CockpitOutline,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(6.dp)
+                                        .height(8.dp)
                                         .clip(RoundedCornerShape(999.dp))
                                 )
                             } else {
@@ -376,9 +376,33 @@ fun AppUpdateCard(
                                     trackColor = CockpitOutline,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(6.dp)
+                                        .height(8.dp)
                                         .clip(RoundedCornerShape(999.dp))
                                 )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = com.example.data.update.formatDownloadEtaAr(dlState.estimatedSecondsRemaining),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = accent.primary
+                                )
+                                if (dlState.speedBytesPerSec > 0L) {
+                                    val mbps = dlState.speedBytesPerSec / (1024f * 1024f)
+                                    val speedLabel = if (mbps >= 1f) {
+                                        String.format(Locale.US, "%.1f MB/s", mbps)
+                                    } else {
+                                        String.format(Locale.US, "%d KB/s", (dlState.speedBytesPerSec / 1024L).coerceAtLeast(1L))
+                                    }
+                                    Text(
+                                        text = speedLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                        color = textColors.secondary
+                                    )
+                                }
                             }
                         }
                     }

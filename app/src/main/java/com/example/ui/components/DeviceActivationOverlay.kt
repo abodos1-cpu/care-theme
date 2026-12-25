@@ -293,46 +293,49 @@ fun DeviceActivationGateOverlay(
                 }
 
                 // Direct OTA update remains accessible even from the lock screen
-                OutlinedButton(
-                    onClick = onCheckAndInstallUpdate,
-                    enabled = !isUpdating,
-                    border = BorderStroke(1.dp, accent.primary.copy(alpha = 0.45f)),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("lock_screen_ota_update_button")
-                ) {
-                    if (isUpdating) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = accent.primary
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.SystemUpdate,
-                            contentDescription = "التحقق من التحديث المباشر",
-                            tint = accent.primary,
-                            modifier = Modifier.size(18.dp)
+                if (apkInstallState is ApkInstallUiState.Downloading) {
+                    OtaLiveDownloadProgressCard(downloading = apkInstallState)
+                } else {
+                    OutlinedButton(
+                        onClick = onCheckAndInstallUpdate,
+                        enabled = !isUpdating,
+                        border = BorderStroke(1.dp, accent.primary.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("lock_screen_ota_update_button")
+                    ) {
+                        if (isUpdating) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = accent.primary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = "التحقق من التحديث المباشر",
+                                tint = accent.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = when (apkInstallState) {
+                                is ApkInstallUiState.Installing -> "جاري تجهيز التثبيت..."
+                                is ApkInstallUiState.Failed -> apkInstallState.messageAr
+                                else -> when (appUpdateState) {
+                                    is UpdateCheckState.UpdateAvailable -> "تحديث متاح (${appUpdateState.latestVersionName} • #${appUpdateState.latestVersionCode ?: ""}) — تثبيت مباشر"
+                                    is UpdateCheckState.UpToDate -> "التطبيق محدّث (${appUpdateState.currentVersionName} • #${appUpdateState.currentVersionCode})"
+                                    is UpdateCheckState.Error -> appUpdateState.messageAr
+                                    else -> "التحقق من التحديث المباشر (OTA)"
+                                }
+                            },
+                            color = textColors.primary,
+                            textAlign = TextAlign.Center
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = when (apkInstallState) {
-                            is ApkInstallUiState.Downloading -> "جاري تنزيل التحديث المباشر..."
-                            is ApkInstallUiState.Installing -> "جاري تجهيز التثبيت..."
-                            is ApkInstallUiState.Failed -> apkInstallState.messageAr
-                            else -> when (appUpdateState) {
-                                is UpdateCheckState.UpdateAvailable -> "تحديث متاح (${appUpdateState.latestVersionName}) — تثبيت مباشر"
-                                is UpdateCheckState.UpToDate -> "التطبيق محدّث (${appUpdateState.currentVersionName})"
-                                is UpdateCheckState.Error -> appUpdateState.messageAr
-                                else -> "التحقق من التحديث المباشر (OTA)"
-                            }
-                        },
-                        color = textColors.primary,
-                        textAlign = TextAlign.Center
-                    )
                 }
             }
         }

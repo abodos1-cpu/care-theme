@@ -73,7 +73,19 @@ sealed interface ApkDownloadResult {
 
 sealed interface ApkInstallUiState {
     data object Idle : ApkInstallUiState
-    data class Downloading(val downloadedBytes: Long, val totalBytes: Long) : ApkInstallUiState
+    data class Downloading(
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+        val speedBytesPerSec: Long = 0L,
+        val estimatedSecondsRemaining: Long? = null
+    ) : ApkInstallUiState {
+        val progressFraction: Float?
+            get() = if (totalBytes > 0L) {
+                (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+            } else {
+                null
+            }
+    }
     data class NeedsInstallPermission(val readyApk: ApkDownloadResult.ReadyToInstall) : ApkInstallUiState
     data class Installing(val readyApk: ApkDownloadResult.ReadyToInstall) : ApkInstallUiState
     data object Success : ApkInstallUiState
@@ -82,6 +94,39 @@ sealed interface ApkInstallUiState {
         val readyApk: ApkDownloadResult.ReadyToInstall? = null,
         val isSignatureConflict: Boolean = false
     ) : ApkInstallUiState
+}
+
+fun computeDownloadSpeedAndEta(
+    downloadedBytes: Long,
+    totalBytes: Long,
+    elapsedMillis: Long
+): Pair<Long, Long?> {
+    if (downloadedBytes <= 0L || elapsedMillis < 400L) return 0L to null
+    val speedBytesPerSec = ((downloadedBytes * 1000L) / elapsedMillis).coerceAtLeast(1L)
+    val etaSeconds = if (totalBytes > downloadedBytes) {
+        val remainingBytes = totalBytes - downloadedBytes
+        ((remainingBytes + speedBytesPerSec - 1L) / speedBytesPerSec).coerceAtLeast(1L)
+    } else if (totalBytes > 0L && downloadedBytes >= totalBytes) {
+        0L
+    } else {
+        null
+    }
+    return speedBytesPerSec to etaSeconds
+}
+
+fun formatDownloadEtaAr(seconds: Long?): String = when {
+    seconds == null -> "جاري حساب المدة..."
+    seconds <= 3L -> "ثوانٍ قليلة متبقية"
+    seconds < 60L -> "المتبقي ~${seconds} ثانية"
+    else -> {
+        val mins = seconds / 60L
+        val remSecs = seconds % 60L
+        if (remSecs == 0L) {
+            "المتبقي ~${mins} دقيقة"
+        } else {
+            "المتبقي ~${mins} د ${remSecs} ث"
+        }
+    }
 }
 
 object AppUpdateChecker {
