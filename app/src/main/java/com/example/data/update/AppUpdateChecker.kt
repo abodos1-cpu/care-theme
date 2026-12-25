@@ -88,7 +88,7 @@ object AppUpdateChecker {
     const val GITHUB_OWNER = "abodos1-cpu"
     const val GITHUB_REPO = "care-theme"
     const val LATEST_RELEASE_API_URL = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
-    const val DIRECT_LATEST_APK_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest/download/car-launcher.apk"
+    const val DIRECT_LATEST_APK_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest/download/car-theme.apk"
     const val RELEASES_PAGE_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
     const val EXPECTED_SIGNING_SHA256_PREFIX = "89:AC:1F:A7"
 
@@ -243,7 +243,7 @@ object AppUpdateChecker {
                     remoteCode != null -> remoteCode > currentVersionCode
                     else -> compareVersionNames(remoteVersionName, currentVersionName) > 0
                 }
-                val apkUrl = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/download/$tag/car-launcher.apk"
+                val apkUrl = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/download/$tag/car-theme.apk"
                 val pageUrl = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/tag/$tag"
                 if (isNewer) {
                     UpdateCheckState.UpdateAvailable(

@@ -133,17 +133,17 @@ jobs:
 
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             python3 - <<'PY'
-import os, json, sys
-raw = os.environ.get("GOOGLE_SERVICES_JSON", "").lstrip("\ufeff").strip()
-try:
-    data = json.loads(raw)
-except Exception as e:
-    print(f"::error::GOOGLE_SERVICES_JSON secret is not valid JSON: {e}")
-    sys.exit(1)
-with open("app/google-services.json", "w", encoding="utf-8") as f:
-    json.dump(data, f, indent=2)
-print("::notice::Wrote app/google-services.json from GOOGLE_SERVICES_JSON secret (overwriting any placeholder file).")
-PY
+          import os, json, sys
+          raw = os.environ.get("GOOGLE_SERVICES_JSON", "").lstrip("\ufeff").strip()
+          try:
+              data = json.loads(raw)
+          except Exception as e:
+              print(f"::error::GOOGLE_SERVICES_JSON secret is not valid JSON: {e}")
+              sys.exit(1)
+          with open("app/google-services.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+          print("::notice::Wrote app/google-services.json from GOOGLE_SERVICES_JSON secret (overwriting any placeholder file).")
+          PY
           elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             if printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n\t ' | base64 -d > app/google-services.json 2>/dev/null \
               && python3 -m json.tool app/google-services.json >/dev/null 2>&1; then
@@ -161,25 +161,25 @@ PY
           fi
 
           python3 - <<'PY'
-import json, sys
-with open("app/google-services.json", "r", encoding="utf-8") as f:
-    data = json.load(f)
-project_id = data.get("project_info", {}).get("project_id", "")
-if not project_id or "remixed" in project_id.lower() or "placeholder" in project_id.lower():
-    print(f"::error::app/google-services.json has placeholder project_id ({project_id}). Paste real app/google-services.json into GOOGLE_SERVICES_JSON secret.")
-    sys.exit(1)
-clients = data.get("client", [])
-matched = [c for c in clients if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == "com.aistudio.havalh9.dashkx"]
-if not matched:
-    print("::error::app/google-services.json does not contain package com.aistudio.havalh9.dashkx.")
-    sys.exit(1)
-oauth_clients = matched[0].get("oauth_client", [])
-has_web = any(c.get("client_type") == 3 and c.get("client_id", "").endswith(".apps.googleusercontent.com") for c in oauth_clients)
-if not has_web:
-    print("::error::app/google-services.json is missing OAuth Web Client (client_type: 3) required for Google Sign-In.")
-    sys.exit(1)
-print(f"::notice::Verified app/google-services.json for project={project_id} with valid Google Sign-In Web Client.")
-PY
+          import json, sys
+          with open("app/google-services.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          project_id = data.get("project_info", {}).get("project_id", "")
+          if not project_id or "remixed" in project_id.lower() or "placeholder" in project_id.lower():
+              print(f"::error::app/google-services.json has placeholder project_id ({project_id}). Paste real app/google-services.json into GOOGLE_SERVICES_JSON secret.")
+              sys.exit(1)
+          clients = data.get("client", [])
+          matched = [c for c in clients if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == "com.aistudio.havalh9.dashkx"]
+          if not matched:
+              print("::error::app/google-services.json does not contain package com.aistudio.havalh9.dashkx.")
+              sys.exit(1)
+          oauth_clients = matched[0].get("oauth_client", [])
+          has_web = any(c.get("client_type") == 3 and c.get("client_id", "").endswith(".apps.googleusercontent.com") for c in oauth_clients)
+          if not has_web:
+              print("::error::app/google-services.json is missing OAuth Web Client (client_type: 3) required for Google Sign-In.")
+              sys.exit(1)
+          print(f"::notice::Verified app/google-services.json for project={project_id} with valid Google Sign-In Web Client.")
+          PY
 
           if [ -n "$AUTHORIZED_DEVICE_ID" ] || [ -n "$DEVICE_ACTIVATION_SECRET" ]; then
             cp .env.example .env
@@ -225,19 +225,19 @@ PY
           LOG=/tmp/release.log
           trap 'MSG=$(tail -n 6 "$LOG" 2>/dev/null | tr "\n" " "); echo "::error title=GitHub Release Failed::$MSG"' ERR
 
-          VERSION_NAME="${RELEASE_VERSION_NAME:-3.3}"
+          VERSION_NAME="${RELEASE_VERSION_NAME:-3.4}"
           VERSION_CODE="${RELEASE_VERSION_CODE:-15}"
           TAG="v${VERSION_NAME}-b${VERSION_CODE}"
-          cp app/build/outputs/apk/debug/app-debug.apk car-launcher.apk
-          APK_SHA256=$(keytool -printcert -jarfile car-launcher.apk 2>/dev/null | grep -m1 "SHA256:" | sed -E 's/.*SHA256:[[:space:]]*//' | cut -c1-11 || echo "unknown")
+          cp app/build/outputs/apk/debug/app-debug.apk car-theme.apk
+          APK_SHA256=$(keytool -printcert -jarfile car-theme.apk 2>/dev/null | grep -m1 "SHA256:" | sed -E 's/.*SHA256:[[:space:]]*//' | cut -c1-11 || echo "unknown")
           echo "APK signing prefix: $APK_SHA256"
-          NOTES="تحديث مباشر لتطبيق شاشة هافال H9 (v${VERSION_NAME} - رقم البناء ${VERSION_CODE} - توقيع ${APK_SHA256}). يُثبّت مباشرة فوق النسخة القديمة بدون حذف."
+          NOTES="تحديث مباشر لتطبيق car-theme (v${VERSION_NAME} - رقم البناء ${VERSION_CODE} - توقيع ${APK_SHA256}). يُثبّت مباشرة فوق النسخة القديمة بدون حذف."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" car-launcher.apk --clobber >"$LOG" 2>&1
+            gh release upload "$TAG" car-theme.apk --clobber >"$LOG" 2>&1
             gh release edit "$TAG" --notes "$NOTES" --latest >"$LOG" 2>&1 || true
           else
-            gh release create "$TAG" car-launcher.apk \
-              --title "car-launcher v${VERSION_NAME} (Build ${VERSION_CODE})" \
+            gh release create "$TAG" car-theme.apk \
+              --title "car-theme v${VERSION_NAME} (Build ${VERSION_CODE})" \
               --notes "$NOTES" \
               --latest >"$LOG" 2>&1
           fi

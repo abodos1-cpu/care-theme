@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "car-launcher"
+rootProject.name = "car-theme"
 
 include(":app")
