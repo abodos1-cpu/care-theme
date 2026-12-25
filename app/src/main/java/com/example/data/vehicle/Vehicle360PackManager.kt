@@ -1,0 +1,607 @@
+package com.example.data.vehicle
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.runtime.Immutable
+import com.example.data.preferences.VehicleColorOption
+import com.example.data.preferences.VehicleModelSpec
+import com.example.data.preferences.resolveVehicleModel
+import com.example.data.preferences.resolveVehicleTurntableDrawables
+import com.example.data.update.AppUpdateChecker
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import okhttp3.ConnectionSpec
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+
+enum class VehicleAngleKey(
+    val id: String,
+    val fileName: String,
+    val backupFileName: String,
+    val labelAr: String,
+    val studioCameraInstructionEn: String
+) {
+    FRONT(
+        id = "front",
+        fileName = "front.webp",
+        backupFileName = "front.orig.webp",
+        labelAr = "الواجهة الأمامية",
+        studioCameraInstructionEn = "Direct straight-on front view (0 degrees yaw), symmetrical grille and headlights facing camera directly."
+    ),
+    FRONT_SIDE(
+        id = "front_side",
+        fileName = "front_side.webp",
+        backupFileName = "front_side.orig.webp",
+        labelAr = "أمامي مائل",
+        studioCameraInstructionEn = "Front three-quarter view (45 degrees front-left facing left of frame), showing front grille, headlights, and full left side profile."
+    ),
+    SIDE(
+        id = "side",
+        fileName = "side.webp",
+        backupFileName = "side.orig.webp",
+        labelAr = "الجانب الكامل",
+        studioCameraInstructionEn = "Direct pure side profile view (90 degrees yaw, car facing right of frame), perfectly level showing both front and rear circular alloy wheels clearly."
+    ),
+    REAR_SIDE(
+        id = "rear_side",
+        fileName = "rear_side.webp",
+        backupFileName = "rear_side.orig.webp",
+        labelAr = "خلفي مائل",
+        studioCameraInstructionEn = "Rear three-quarter view (135 degrees yaw, car rear angled toward right-front of frame), showing taillights, rear bumper, and right side profile."
+    ),
+    REAR(
+        id = "rear",
+        fileName = "rear.webp",
+        backupFileName = "rear.orig.webp",
+        labelAr = "الخلفية المباشرة",
+        studioCameraInstructionEn = "Direct straight-on rear view (180 degrees yaw), symmetrical tailgate, taillights, and rear bumper facing camera directly."
+    )
+}
+
+@Immutable
+data class CachedVehiclePackFiles(
+    val modelId: String,
+    val colorId: String,
+    val front: File,
+    val frontSide: File,
+    val side: File,
+    val rearSide: File,
+    val rear: File,
+    val isAiEnhanced: Boolean,
+    val hasOriginalBackup: Boolean
+) {
+    val allFiles: List<File>
+        get() = listOf(front, frontSide, side, rearSide, rear)
+
+    fun fileFor(angle: VehicleAngleKey): File = when (angle) {
+        VehicleAngleKey.FRONT -> front
+        VehicleAngleKey.FRONT_SIDE -> frontSide
+        VehicleAngleKey.SIDE -> side
+        VehicleAngleKey.REAR_SIDE -> rearSide
+        VehicleAngleKey.REAR -> rear
+    }
+}
+
+sealed interface VehiclePackUiState {
+    data object Idle : VehiclePackUiState
+    data class Working(
+        val modelId: String,
+        val colorId: String,
+        val stepIndex: Int,
+        val totalSteps: Int,
+        val statusAr: String,
+        val isAiTask: Boolean
+    ) : VehiclePackUiState {
+        val progress: Float
+            get() = if (totalSteps <= 0) 0f else (stepIndex.toFloat() / totalSteps.toFloat()).coerceIn(0f, 1f)
+    }
+
+    data class Success(
+        val modelId: String,
+        val colorId: String,
+        val messageAr: String
+    ) : VehiclePackUiState
+
+    data class Error(
+        val modelId: String,
+        val colorId: String,
+        val messageAr: String
+    ) : VehiclePackUiState
+}
+
+/**
+ * Hybrid On-Demand 360° Vehicle Pack Manager & Permanent Offline Cache.
+ *
+ * Storage layout:
+ *   `<filesDir>/vehicle_packs/<safeModelId>/<safeColorId>/{front,front_side,side,rear_side,rear}.webp`
+ *   plus optional `*.orig.webp` backups when the customer invokes AI enhancement so they can revert in 1 tap.
+ *
+ * Resolution layers when downloading an on-demand car:
+ *   1) Permanent local offline cache (instant, 0 network).
+ *   2) Cloud catalog JSON (`cars_catalog.json` hosted on the app's GitHub repository / CDN).
+ *   3) On-demand AI 360° studio generation via Firebase AI Logic (`gemini-nano-banana-2.1`) + free offline
+ *      `VehicleFrameProcessor` cutout & wheel-baseline alignment.
+ */
+object Vehicle360PackManager {
+
+    const val DEFAULT_CLOUD_CATALOG_URL =
+        "https://raw.githubusercontent.com/${AppUpdateChecker.GITHUB_OWNER}/${AppUpdateChecker.GITHUB_REPO}/main/cars_catalog.json"
+
+    private const val PACKS_ROOT_DIR = "vehicle_packs"
+    private const val AI_MARKER_FILE = ".ai_enhanced"
+    private const val MAX_IMAGE_BYTES = 12L * 1024L * 1024L
+    private const val MAX_CATALOG_BYTES = 512L * 1024L
+
+    private val SAFE_SEGMENT_REGEX = Regex("[^a-z0-9_\\-]")
+
+    private val ALLOWED_REMOTE_HOSTS = setOf(
+        "raw.githubusercontent.com",
+        "github.com",
+        "cdn.jsdelivr.net",
+        "cdn.imagin.studio",
+        "firebasestorage.googleapis.com",
+        "storage.googleapis.com"
+    )
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val _packRevision = MutableStateFlow(0)
+    val packRevisionFlow: StateFlow<Int> = _packRevision.asStateFlow()
+
+    private fun bumpRevision() {
+        _packRevision.value = _packRevision.value + 1
+    }
+
+    internal fun sanitizePathSegment(raw: String): String {
+        val cleaned = raw.trim().lowercase(Locale.US).replace(SAFE_SEGMENT_REGEX, "_")
+        return cleaned.trim('_').ifBlank { "default" }.take(64)
+    }
+
+    internal fun isAllowedImageUrl(rawUrl: String): Boolean {
+        val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return false
+        if (parsed.scheme != "https") return false
+        if (parsed.encodedUsername.isNotEmpty() || parsed.encodedPassword.isNotEmpty()) return false
+        val host = parsed.host.lowercase(Locale.US)
+        return host in ALLOWED_REMOTE_HOSTS || host.endsWith(".githubusercontent.com")
+    }
+
+    fun packDirectory(context: Context, modelId: String, colorId: String): File {
+        val root = File(context.applicationContext.filesDir, PACKS_ROOT_DIR)
+        return File(File(root, sanitizePathSegment(modelId)), sanitizePathSegment(colorId))
+    }
+
+    fun resolveCachedPack(
+        context: Context,
+        modelId: String,
+        colorId: String
+    ): CachedVehiclePackFiles? {
+        val dir = packDirectory(context, modelId, colorId)
+        if (!dir.isDirectory) return null
+        val front = File(dir, VehicleAngleKey.FRONT.fileName)
+        val frontSide = File(dir, VehicleAngleKey.FRONT_SIDE.fileName)
+        val side = File(dir, VehicleAngleKey.SIDE.fileName)
+        val rearSide = File(dir, VehicleAngleKey.REAR_SIDE.fileName)
+        val rear = File(dir, VehicleAngleKey.REAR.fileName)
+        if (front.isFile && front.length() > 100 &&
+            frontSide.isFile && frontSide.length() > 100 &&
+            side.isFile && side.length() > 100 &&
+            rearSide.isFile && rearSide.length() > 100 &&
+            rear.isFile && rear.length() > 100
+        ) {
+            val hasBackup = VehicleAngleKey.entries.all { angle ->
+                File(dir, angle.backupFileName).let { it.isFile && it.length() > 100 }
+            }
+            return CachedVehiclePackFiles(
+                modelId = modelId,
+                colorId = colorId,
+                front = front,
+                frontSide = frontSide,
+                side = side,
+                rearSide = rearSide,
+                rear = rear,
+                isAiEnhanced = File(dir, AI_MARKER_FILE).isFile,
+                hasOriginalBackup = hasBackup
+            )
+        }
+        return null
+    }
+
+    fun isPackAvailableOffline(
+        context: Context,
+        model: VehicleModelSpec,
+        color: VehicleColorOption
+    ): Boolean {
+        if (resolveCachedPack(context, model.id, color.id) != null) return true
+        return model.isBundledOffline && color.isBundledCoreColor
+    }
+
+    fun getCachedPackSizeKb(context: Context, modelId: String, colorId: String): Int {
+        val dir = packDirectory(context, modelId, colorId)
+        if (!dir.isDirectory) return 0
+        val bytes = dir.listFiles()?.sumOf { if (it.isFile) it.length() else 0L } ?: 0L
+        return ((bytes + 1023L) / 1024L).toInt()
+    }
+
+    fun deleteCachedPack(context: Context, modelId: String, colorId: String): Boolean {
+        val dir = packDirectory(context, modelId, colorId)
+        if (!dir.exists()) return false
+        val deleted = dir.deleteRecursively()
+        if (deleted) bumpRevision()
+        return deleted
+    }
+
+    fun restoreOriginalPack(context: Context, modelId: String, colorId: String): Boolean {
+        val dir = packDirectory(context, modelId, colorId)
+        if (!dir.isDirectory) return false
+        val hasFullBackup = VehicleAngleKey.entries.all { angle ->
+            File(dir, angle.backupFileName).let { it.isFile && it.length() > 100 }
+        }
+        if (!hasFullBackup) {
+            // If this was an AI override of a bundled offline model, deleting the cache restores bundled drawables
+            val model = resolveVehicleModel(modelId)
+            val color = VehicleColorOption.fromId(colorId)
+            if (model.isBundledOffline && color.isBundledCoreColor) {
+                return deleteCachedPack(context, modelId, colorId)
+            }
+            return false
+        }
+        var restoredAll = true
+        for (angle in VehicleAngleKey.entries) {
+            val backup = File(dir, angle.backupFileName)
+            val active = File(dir, angle.fileName)
+            val copied = runCatching {
+                backup.copyTo(active, overwrite = true)
+                backup.delete()
+                true
+            }.getOrDefault(false)
+            if (!copied) restoredAll = false
+        }
+        runCatching { File(dir, AI_MARKER_FILE).delete() }
+        bumpRevision()
+        return restoredAll
+    }
+
+    /**
+     * Downloads the 5-angle 360° pack from the cloud catalog if hosted, or generates a studio-grade
+     * 5-angle 360° pack on-demand via Firebase AI Logic (`gemini-nano-banana-2.1`) and saves it
+     * permanently to offline storage after running free offline auto-crop & wheel-baseline alignment.
+     */
+    suspend fun downloadOrGenerateVehiclePack(
+        context: Context,
+        model: VehicleModelSpec,
+        color: VehicleColorOption,
+        forceRedownload: Boolean = false,
+        onProgress: (VehiclePackUiState.Working) -> Unit
+    ): CachedVehiclePackFiles = withContext(Dispatchers.IO) {
+        if (!forceRedownload) {
+            resolveCachedPack(context, model.id, color.id)?.let { return@withContext it }
+        }
+
+        val dir = packDirectory(context, model.id, color.id).apply { mkdirs() }
+
+        // Step 1: Check cloud catalog JSON first (zero AI cost if pre-hosted on GitHub/CDN)
+        onProgress(
+            VehiclePackUiState.Working(
+                modelId = model.id,
+                colorId = color.id,
+                stepIndex = 0,
+                totalSteps = 5,
+                statusAr = "جاري فحص مكتبة السيارات السحابية لـ ${model.shortTitleAr}...",
+                isAiTask = false
+            )
+        )
+
+        val remoteUrls = fetchCloudCatalogAngleUrls(model.id, color.id)
+        if (remoteUrls != null && remoteUrls.size == 5) {
+            val downloadedOk = downloadRemoteAnglesToCache(
+                dir = dir,
+                model = model,
+                color = color,
+                angleUrls = remoteUrls,
+                onProgress = onProgress
+            )
+            if (downloadedOk) {
+                runCatching { File(dir, AI_MARKER_FILE).delete() }
+                bumpRevision()
+                resolveCachedPack(context, model.id, color.id)?.let { return@withContext it }
+            }
+        }
+
+        // Step 2: Seamless On-Demand Studio 360° Generation via Firebase AI Logic (gemini-nano-banana-2.1)
+        // Generate FRONT_SIDE first as visual anchor, then remaining 4 angles referencing the anchor for exact consistency.
+        val generationOrder = listOf(
+            VehicleAngleKey.FRONT_SIDE,
+            VehicleAngleKey.FRONT,
+            VehicleAngleKey.SIDE,
+            VehicleAngleKey.REAR_SIDE,
+            VehicleAngleKey.REAR
+        )
+        var anchorBitmap: Bitmap? = null
+        try {
+            for ((index, angle) in generationOrder.withIndex()) {
+                onProgress(
+                    VehiclePackUiState.Working(
+                        modelId = model.id,
+                        colorId = color.id,
+                        stepIndex = index,
+                        totalSteps = generationOrder.size,
+                        statusAr = "جاري تجهيز مجسم 360° (${index + 1}/5): ${angle.labelAr} • ${color.labelAr}",
+                        isAiTask = true
+                    )
+                )
+                val rawGenerated = VehicleAiImageEnhancer.generateStudioAngle(
+                    model = model,
+                    color = color,
+                    angle = angle,
+                    referenceBitmap = anchorBitmap
+                )
+                val normalized = VehicleFrameProcessor.normalizeStudioFrame(
+                    source = rawGenerated,
+                    applyClarityPolish = true
+                )
+                if (index == 0) {
+                    anchorBitmap = normalized
+                }
+                val saved = VehicleFrameProcessor.saveBitmapAsWebP(
+                    bitmap = normalized,
+                    targetFile = File(dir, angle.fileName),
+                    quality = 90
+                )
+                if (rawGenerated !== normalized) {
+                    rawGenerated.recycle()
+                }
+                if (index != 0) {
+                    normalized.recycle()
+                }
+                if (!saved) {
+                    throw IllegalStateException("تعذر حفظ زاوية (${angle.labelAr}) في الذاكرة المحلية.")
+                }
+            }
+            runCatching { File(dir, AI_MARKER_FILE).delete() }
+            bumpRevision()
+            resolveCachedPack(context, model.id, color.id)
+                ?: throw IllegalStateException("اكتمل التحميل ولكن تعذر التحقق من ملفات الـ 360°.")
+        } finally {
+            anchorBitmap?.recycle()
+        }
+    }
+
+    /**
+     * Customer-triggered AI Enhancement (`تحسين الدقة والألوان بالذكاء الاصطناعي ✨`).
+     * Works on any downloaded pack or bundled vehicle, backs up the original frames for 1-tap undo,
+     * enhances distortion/rims/tires/paint with Gemini, and runs free wheel-baseline alignment.
+     */
+    suspend fun enhanceVehiclePackWithAi(
+        context: Context,
+        model: VehicleModelSpec,
+        color: VehicleColorOption,
+        onProgress: (VehiclePackUiState.Working) -> Unit
+    ): CachedVehiclePackFiles = withContext(Dispatchers.IO) {
+        val dir = packDirectory(context, model.id, color.id).apply { mkdirs() }
+        val existingCached = resolveCachedPack(context, model.id, color.id)
+        val bundledDrawables = resolveVehicleTurntableDrawables(model.id, color)
+
+        val order = listOf(
+            VehicleAngleKey.FRONT_SIDE,
+            VehicleAngleKey.FRONT,
+            VehicleAngleKey.SIDE,
+            VehicleAngleKey.REAR_SIDE,
+            VehicleAngleKey.REAR
+        )
+
+        // Ensure original backups exist before modifying active files
+        for (angle in order) {
+            val backupFile = File(dir, angle.backupFileName)
+            if (!backupFile.isFile || backupFile.length() <= 100) {
+                val activeFile = existingCached?.fileFor(angle)
+                if (activeFile != null && activeFile.isFile) {
+                    runCatching { activeFile.copyTo(backupFile, overwrite = true) }
+                } else {
+                    val resId = when (angle) {
+                        VehicleAngleKey.FRONT -> bundledDrawables.front
+                        VehicleAngleKey.FRONT_SIDE -> bundledDrawables.frontSide
+                        VehicleAngleKey.SIDE -> bundledDrawables.side
+                        VehicleAngleKey.REAR_SIDE -> bundledDrawables.rearSide
+                        VehicleAngleKey.REAR -> bundledDrawables.rear
+                    }
+                    BitmapFactory.decodeResource(context.resources, resId)?.let { bmp ->
+                        VehicleFrameProcessor.saveBitmapAsWebP(bmp, backupFile, quality = 92)
+                        bmp.recycle()
+                    }
+                }
+            }
+        }
+
+        var enhancedAnchor: Bitmap? = null
+        try {
+            for ((index, angle) in order.withIndex()) {
+                onProgress(
+                    VehiclePackUiState.Working(
+                        modelId = model.id,
+                        colorId = color.id,
+                        stepIndex = index,
+                        totalSteps = order.size,
+                        statusAr = "جاري تحسين الدقة والجنوط والألوان (${index + 1}/5): ${angle.labelAr}...",
+                        isAiTask = true
+                    )
+                )
+                val sourceFile = File(dir, angle.backupFileName).takeIf { it.isFile }
+                    ?: existingCached?.fileFor(angle)
+                val sourceBitmap = if (sourceFile != null && sourceFile.isFile) {
+                    BitmapFactory.decodeFile(sourceFile.absolutePath)
+                } else {
+                    val resId = when (angle) {
+                        VehicleAngleKey.FRONT -> bundledDrawables.front
+                        VehicleAngleKey.FRONT_SIDE -> bundledDrawables.frontSide
+                        VehicleAngleKey.SIDE -> bundledDrawables.side
+                        VehicleAngleKey.REAR_SIDE -> bundledDrawables.rearSide
+                        VehicleAngleKey.REAR -> bundledDrawables.rear
+                    }
+                    BitmapFactory.decodeResource(context.resources, resId)
+                } ?: throw IllegalStateException("تعذر قراءة الصورة الأصلية لزاوية (${angle.labelAr}).")
+
+                try {
+                    val enhancedRaw = VehicleAiImageEnhancer.enhanceVehicleFrame(
+                        sourceBitmap = sourceBitmap,
+                        referenceAnchorBitmap = enhancedAnchor,
+                        model = model,
+                        color = color,
+                        angle = angle
+                    )
+                    val aligned = VehicleFrameProcessor.normalizeStudioFrame(
+                        source = enhancedRaw,
+                        applyClarityPolish = true
+                    )
+                    if (index == 0) {
+                        enhancedAnchor = aligned
+                    }
+                    val saved = VehicleFrameProcessor.saveBitmapAsWebP(
+                        bitmap = aligned,
+                        targetFile = File(dir, angle.fileName),
+                        quality = 92
+                    )
+                    if (enhancedRaw !== aligned) enhancedRaw.recycle()
+                    if (index != 0) aligned.recycle()
+                    if (!saved) {
+                        throw IllegalStateException("تعذر حفظ الصورة المحسّنة لزاوية (${angle.labelAr}).")
+                    }
+                } finally {
+                    sourceBitmap.recycle()
+                }
+            }
+            runCatching { File(dir, AI_MARKER_FILE).writeText("ai_v1") }
+            bumpRevision()
+            resolveCachedPack(context, model.id, color.id)
+                ?: throw IllegalStateException("اكتمل التحسين ولكن تعذر تحميل الحزمة المحسّنة.")
+        } finally {
+            enhancedAnchor?.recycle()
+        }
+    }
+
+    /**
+     * Parses `cars_catalog.json` if hosted on GitHub:
+     * {
+     *   "models": {
+     *     "toyota_landcruiser_300": {
+     *       "white": {
+     *         "front": "https://...",
+     *         "front_side": "https://...",
+     *         "side": "https://...",
+     *         "rear_side": "https://...",
+     *         "rear": "https://..."
+     *       }
+     *     }
+     *   }
+     * }
+     */
+    internal fun parseCatalogAngleUrls(
+        rawJson: String,
+        modelId: String,
+        colorId: String
+    ): Map<VehicleAngleKey, String>? {
+        return runCatching {
+            val root = JSONObject(rawJson)
+            val modelsObj = root.optJSONObject("models") ?: return@runCatching null
+            val modelObj = modelsObj.optJSONObject(modelId) ?: return@runCatching null
+            val colorObj = modelObj.optJSONObject(colorId) ?: return@runCatching null
+            val result = mutableMapOf<VehicleAngleKey, String>()
+            for (angle in VehicleAngleKey.entries) {
+                val url = colorObj.optString(angle.id, "").trim()
+                if (url.isNotBlank() && isAllowedImageUrl(url)) {
+                    result[angle] = url
+                }
+            }
+            result.takeIf { it.size == VehicleAngleKey.entries.size }
+        }.getOrNull()
+    }
+
+    private fun fetchCloudCatalogAngleUrls(
+        modelId: String,
+        colorId: String
+    ): Map<VehicleAngleKey, String>? {
+        return runCatching {
+            val req = Request.Builder()
+                .url(DEFAULT_CLOUD_CATALOG_URL)
+                .header("Accept", "application/json")
+                .header("User-Agent", "care-theme-vehicle-catalog")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val body = resp.peekBody(MAX_CATALOG_BYTES).string()
+                if (body.isBlank()) return@runCatching null
+                parseCatalogAngleUrls(body, modelId, colorId)
+            }
+        }.getOrNull()
+    }
+
+    private fun downloadRemoteAnglesToCache(
+        dir: File,
+        model: VehicleModelSpec,
+        color: VehicleColorOption,
+        angleUrls: Map<VehicleAngleKey, String>,
+        onProgress: (VehiclePackUiState.Working) -> Unit
+    ): Boolean {
+        val entries = VehicleAngleKey.entries
+        for ((index, angle) in entries.withIndex()) {
+            val url = angleUrls[angle] ?: return false
+            onProgress(
+                VehiclePackUiState.Working(
+                    modelId = model.id,
+                    colorId = color.id,
+                    stepIndex = index,
+                    totalSteps = entries.size,
+                    statusAr = "جاري تحميل صور الاستوديو (${index + 1}/5): ${angle.labelAr}...",
+                    isAiTask = false
+                )
+            )
+            val ok = runCatching {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "care-theme-vehicle-catalog")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching false
+                    val body = resp.body ?: return@runCatching false
+                    if (body.contentLength() > MAX_IMAGE_BYTES) return@runCatching false
+                    val bytes = body.bytes()
+                    if (bytes.size > MAX_IMAGE_BYTES) return@runCatching false
+                    val rawBmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?: return@runCatching false
+                    val normalized = VehicleFrameProcessor.normalizeStudioFrame(
+                        source = rawBmp,
+                        applyClarityPolish = true
+                    )
+                    val saved = VehicleFrameProcessor.saveBitmapAsWebP(
+                        bitmap = normalized,
+                        targetFile = File(dir, angle.fileName),
+                        quality = 90
+                    )
+                    if (rawBmp !== normalized) rawBmp.recycle()
+                    normalized.recycle()
+                    saved
+                }
+            }.getOrElse { e ->
+                if (e is CancellationException) throw e
+                false
+            }
+            if (!ok) return false
+        }
+        return true
+    }
+}

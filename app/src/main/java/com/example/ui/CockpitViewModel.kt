@@ -66,6 +66,14 @@ import com.example.data.security.CloudLicenseRules
 import com.example.data.security.DeviceIdentitySnapshot
 import com.example.data.security.DeviceLicenseManager
 import com.example.data.security.DeviceLicenseUiState
+import com.example.data.advisor.VehicleVinDecoder
+import com.example.data.advisor.VinDecodedProfile
+import com.example.data.preferences.VehicleColorOption
+import com.example.data.preferences.VinVehicleMatchResult
+import com.example.data.preferences.matchVehicleModelFromVin
+import com.example.data.preferences.resolveVehicleModel
+import com.example.data.vehicle.Vehicle360PackManager
+import com.example.data.vehicle.VehiclePackUiState
 import com.example.data.update.ApkDownloadResult
 import com.example.data.update.ApkInstallStatusBus
 import com.example.data.update.ApkInstallUiState
@@ -1428,6 +1436,10 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { prefsRepo.setVehicleName(name) }
     }
 
+    private val _vehiclePackUiState = MutableStateFlow<VehiclePackUiState>(VehiclePackUiState.Idle)
+    val vehiclePackUiState: StateFlow<VehiclePackUiState> = _vehiclePackUiState.asStateFlow()
+    private var vehiclePackJob: Job? = null
+
     fun setSelectedVehicleProfile(
         brandId: String,
         modelId: String,
@@ -1443,6 +1455,162 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 colorId = colorId,
                 displayName = displayName
             )
+        }
+    }
+
+    fun downloadOrGenerateVehiclePack(
+        modelId: String,
+        colorId: String,
+        forceRedownload: Boolean = false
+    ) {
+        vehiclePackJob?.cancel()
+        val model = resolveVehicleModel(modelId)
+        val color = VehicleColorOption.fromId(colorId)
+        vehiclePackJob = viewModelScope.launch(Dispatchers.IO) {
+            _vehiclePackUiState.value = VehiclePackUiState.Working(
+                modelId = model.id,
+                colorId = color.id,
+                stepIndex = 0,
+                totalSteps = 5,
+                statusAr = "جاري تحضير مجسم 360° لـ ${model.shortTitleAr} (${color.labelAr})...",
+                isAiTask = false
+            )
+            try {
+                Vehicle360PackManager.downloadOrGenerateVehiclePack(
+                    context = getApplication(),
+                    model = model,
+                    color = color,
+                    forceRedownload = forceRedownload,
+                    onProgress = { progressState ->
+                        _vehiclePackUiState.value = progressState
+                    }
+                )
+                _vehiclePackUiState.value = VehiclePackUiState.Success(
+                    modelId = model.id,
+                    colorId = color.id,
+                    messageAr = "تم حفظ مجسم 360° لـ ${model.shortTitleAr} (${color.labelAr}) أوفلاين بنجاح ✓"
+                )
+            } catch (e: CancellationException) {
+                _vehiclePackUiState.value = VehiclePackUiState.Idle
+                throw e
+            } catch (e: Exception) {
+                _vehiclePackUiState.value = VehiclePackUiState.Error(
+                    modelId = model.id,
+                    colorId = color.id,
+                    messageAr = e.localizedMessage ?: "تعذر تحميل مجسم 360° حالياً. تحقق من الإنترنت وحاول مجدداً."
+                )
+            }
+        }
+    }
+
+    fun enhanceVehiclePackWithAi(modelId: String, colorId: String) {
+        vehiclePackJob?.cancel()
+        val model = resolveVehicleModel(modelId)
+        val color = VehicleColorOption.fromId(colorId)
+        vehiclePackJob = viewModelScope.launch(Dispatchers.IO) {
+            _vehiclePackUiState.value = VehiclePackUiState.Working(
+                modelId = model.id,
+                colorId = color.id,
+                stepIndex = 0,
+                totalSteps = 5,
+                statusAr = "جاري تشغيل تحسين الذكاء الاصطناعي لـ ${model.shortTitleAr}...",
+                isAiTask = true
+            )
+            try {
+                Vehicle360PackManager.enhanceVehiclePackWithAi(
+                    context = getApplication(),
+                    model = model,
+                    color = color,
+                    onProgress = { progressState ->
+                        _vehiclePackUiState.value = progressState
+                    }
+                )
+                _vehiclePackUiState.value = VehiclePackUiState.Success(
+                    modelId = model.id,
+                    colorId = color.id,
+                    messageAr = "تم تحسين الدقة والجنوط والألوان وحفظ النسخة الأصلية للاستعادة ✨"
+                )
+            } catch (e: CancellationException) {
+                _vehiclePackUiState.value = VehiclePackUiState.Idle
+                throw e
+            } catch (e: Exception) {
+                _vehiclePackUiState.value = VehiclePackUiState.Error(
+                    modelId = model.id,
+                    colorId = color.id,
+                    messageAr = e.localizedMessage ?: "تعذر تحسين الصور بالذكاء الاصطناعي. حاول مجدداً."
+                )
+            }
+        }
+    }
+
+    fun restoreOriginalVehiclePack(modelId: String, colorId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val restored = Vehicle360PackManager.restoreOriginalPack(getApplication(), modelId, colorId)
+            _vehiclePackUiState.value = if (restored) {
+                VehiclePackUiState.Success(
+                    modelId = modelId,
+                    colorId = colorId,
+                    messageAr = "تمت استعادة الصور الأصلية بنجاح ✓"
+                )
+            } else {
+                VehiclePackUiState.Error(
+                    modelId = modelId,
+                    colorId = colorId,
+                    messageAr = "لا توجد نسخة أصلية محفوظة لاستعادتها."
+                )
+            }
+        }
+    }
+
+    fun deleteCachedVehiclePack(modelId: String, colorId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            Vehicle360PackManager.deleteCachedPack(getApplication(), modelId, colorId)
+            _vehiclePackUiState.value = VehiclePackUiState.Success(
+                modelId = modelId,
+                colorId = colorId,
+                messageAr = "تم حذف حزمة الصور من ذاكرة الجهاز."
+            )
+        }
+    }
+
+    fun cancelVehiclePackTask() {
+        vehiclePackJob?.cancel()
+        vehiclePackJob = null
+        _vehiclePackUiState.value = VehiclePackUiState.Idle
+    }
+
+    fun clearVehiclePackStatus() {
+        if (_vehiclePackUiState.value !is VehiclePackUiState.Working) {
+            _vehiclePackUiState.value = VehiclePackUiState.Idle
+        }
+    }
+
+    fun decodeVinForVehicleSelector(
+        rawVin: String,
+        onResult: (VinDecodedProfile, VinVehicleMatchResult?) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val decoded = VehicleVinDecoder.decodeWithOnlineNhtsa(rawVin, verifiedByObd = false)
+            if (VehicleVinDecoder.isValidVinFormat(decoded.vin)) {
+                prefsRepo.saveVehicleVinProfile(
+                    vin = decoded.vin,
+                    make = decoded.make,
+                    model = decoded.model,
+                    year = decoded.modelYear,
+                    engine = decoded.engineSummary,
+                    verifiedByObd = false,
+                    todayKey = VehicleVinDecoder.todayDayKey()
+                )
+            }
+            val match = matchVehicleModelFromVin(
+                make = decoded.make,
+                model = decoded.model,
+                year = decoded.modelYear,
+                vin = decoded.vin
+            )
+            withContext(Dispatchers.Main) {
+                onResult(decoded, match)
+            }
         }
     }
 
@@ -2525,6 +2693,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         quickHazardAutoSaveJob?.cancel()
         shockPromptTimeoutJob?.cancel()
         hazardStatusClearJob?.cancel()
+        vehiclePackJob?.cancel()
         roadShockDetector.stop()
         roadHazardAnnouncer.release()
         obd2Manager.release()

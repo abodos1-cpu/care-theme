@@ -773,26 +773,35 @@ class ExampleUnitTest {
 
     @Test
     fun vehicleCatalogSelectionAndColorMatrixWork() {
-        assertEquals(2, VehicleBrand.entries.size)
+        assertEquals(7, VehicleBrand.entries.size)
         assertEquals(VehicleBrand.HAVAL, VehicleBrand.fromId("haval"))
         assertEquals(VehicleBrand.TOYOTA, VehicleBrand.fromId("toyota"))
+        assertEquals(VehicleBrand.NISSAN, VehicleBrand.fromId("nissan"))
+        assertEquals(VehicleBrand.HYUNDAI, VehicleBrand.fromId("hyundai"))
+        assertEquals(VehicleBrand.TANK, VehicleBrand.fromId("tank"))
+        assertEquals(VehicleBrand.FORD, VehicleBrand.fromId("ford"))
+        assertEquals(VehicleBrand.HONDA, VehicleBrand.fromId("honda"))
         assertEquals(VehicleBrand.HAVAL, VehicleBrand.fromId("unknown_brand"))
 
         val havalModels = resolveModelsForBrand(VehicleBrand.HAVAL)
-        assertTrue(havalModels.any { it.id == "haval_h9_2026" && it.supports360Turntable })
-        assertTrue(havalModels.any { it.id == "haval_h9_2022" && it.supports360Turntable })
+        assertTrue(havalModels.any { it.id == "haval_h9_2026" && it.supports360Turntable && it.isBundledOffline })
+        assertTrue(havalModels.any { it.id == "haval_h9_2022" && it.supports360Turntable && it.isBundledOffline })
 
         val toyotaModels = resolveModelsForBrand(VehicleBrand.TOYOTA)
-        assertEquals(2, toyotaModels.size)
-        assertTrue(toyotaModels.any { it.id == "toyota_prado_2014" && it.supports360Turntable })
-        assertTrue(toyotaModels.any { it.id == "toyota_prado_2012" && it.supports360Turntable })
+        assertTrue(toyotaModels.size >= 6)
+        assertTrue(toyotaModels.any { it.id == "toyota_prado_2014" && it.supports360Turntable && it.isBundledOffline })
+        assertTrue(toyotaModels.any { it.id == "toyota_prado_2012" && it.supports360Turntable && it.isBundledOffline })
+        assertTrue(toyotaModels.any { it.id == "toyota_landcruiser_300" && !it.isBundledOffline })
 
-        assertEquals(
-            listOf(VehicleColorOption.BLACK, VehicleColorOption.WHITE, VehicleColorOption.GREY),
-            VehicleColorOption.entries
-        )
+        // Every one of the 7 brands has at least 2 curated models
+        for (brand in VehicleBrand.entries) {
+            assertTrue("Brand ${brand.id} should have models", resolveModelsForBrand(brand).size >= 2)
+        }
+
+        assertEquals(7, VehicleColorOption.entries.size)
         assertEquals(VehicleColorOption.WHITE, VehicleColorOption.fromId("white"))
         assertEquals(VehicleColorOption.GREY, VehicleColorOption.fromId("grey"))
+        assertEquals(VehicleColorOption.SAND, VehicleColorOption.fromId("sand"))
         assertEquals(VehicleColorOption.BLACK, VehicleColorOption.fromId("unknown"))
 
         val prado2014 = resolveVehicleModel("toyota_prado_2014")
@@ -803,7 +812,8 @@ class ExampleUnitTest {
         assertEquals("هافال H9 2026 بلاك إيديشن", buildVehicleDisplayName(h92026, "بلاك إيديشن", VehicleColorOption.GREY))
 
         for (model in VEHICLE_CATALOG_MODELS) {
-            val byColor = VehicleColorOption.entries.map { color ->
+            val coreColors = listOf(VehicleColorOption.BLACK, VehicleColorOption.WHITE, VehicleColorOption.GREY)
+            val byColor = coreColors.map { color ->
                 val set = resolveVehicleTurntableDrawables(model.id, color)
                 assertEquals(5, set.uniqueDrawables.size)
                 set
@@ -1740,6 +1750,113 @@ class ExampleUnitTest {
         val defaults = CockpitSettings()
         assertFalse(defaults.onboardingTourCompleted)
         assertFalse(defaults.interactiveHelpModeEnabled)
+    }
+
+    @Test
+    fun multiBrandVinMatchingSearchAndPackSecurityWork() {
+        // Multi-brand Arabic & English search
+        assertTrue(
+            com.example.data.preferences.searchVehicleCatalog("باترول").any { it.id == "nissan_patrol_y63" }
+        )
+        assertTrue(
+            com.example.data.preferences.searchVehicleCatalog("sonata").any { it.id == "hyundai_sonata_2025" }
+        )
+        assertTrue(
+            com.example.data.preferences.searchVehicleCatalog("تانك 300").any { it.id == "tank_300_2025" }
+        )
+        assertTrue(
+            com.example.data.preferences.searchVehicleCatalog("أكورد").any { it.id == "honda_accord_2025" }
+        )
+        assertTrue(
+            com.example.data.preferences.searchVehicleCatalog("فورد تورس").any { it.id == "ford_taurus_2025" }
+        )
+
+        // VIN matching across brands & model years
+        val lcMatch = com.example.data.preferences.matchVehicleModelFromVin(
+            make = "TOYOTA",
+            model = "Land Cruiser",
+            year = "2024",
+            vin = "JTMCY7AJ9R4000001"
+        )
+        assertEquals("toyota_landcruiser_300", lcMatch?.model?.id)
+        assertTrue(lcMatch?.isExactModelMatch == true)
+
+        val patrolNew = com.example.data.preferences.matchVehicleModelFromVin(
+            make = "Nissan",
+            model = "Patrol",
+            year = "2025",
+            vin = "JN8AY2NYXS9000001"
+        )
+        assertEquals("nissan_patrol_y63", patrolNew?.model?.id)
+
+        val patrolOld = com.example.data.preferences.matchVehicleModelFromVin(
+            make = "Nissan",
+            model = "Patrol",
+            year = "2022",
+            vin = "JN8AY2NYXN9000001"
+        )
+        assertEquals("nissan_patrol_y62", patrolOld?.model?.id)
+
+        val tankMatch = com.example.data.preferences.matchVehicleModelFromVin(
+            make = "GWM",
+            model = "Tank 300",
+            year = "2025"
+        )
+        assertEquals("tank_300_2025", tankMatch?.model?.id)
+
+        val hondaMatch = com.example.data.preferences.matchVehicleModelFromVin(
+            make = "Honda",
+            model = "Accord",
+            year = "2024",
+            vin = "1HGCV1F30RA000001"
+        )
+        assertEquals("honda_accord_2025", hondaMatch?.model?.id)
+
+        val fordMatch = com.example.data.preferences.matchVehicleModelFromVin(
+            make = "Ford",
+            model = "Expedition",
+            year = "2024",
+            vin = "1FMJU1JT0REA00001"
+        )
+        assertEquals("ford_expedition_2025", fordMatch?.model?.id)
+
+        val h9New = com.example.data.preferences.matchVehicleModelFromVin(
+            make = "هافال (HAVAL)",
+            model = "H9",
+            year = "2026",
+            vin = "LGWFF6A58TH000001"
+        )
+        assertEquals("haval_h9_2026", h9New?.model?.id)
+
+        // Path sanitization & URL allowlist security checks
+        assertEquals("toyota_prado_2025", com.example.data.vehicle.Vehicle360PackManager.sanitizePathSegment("../Toyota Prado 2025/.."))
+        assertTrue(
+            com.example.data.vehicle.Vehicle360PackManager.isAllowedImageUrl(
+                "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/lc300/front.webp"
+            )
+        )
+        assertFalse(
+            com.example.data.vehicle.Vehicle360PackManager.isAllowedImageUrl(
+                "http://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/lc300/front.webp"
+            )
+        )
+        assertFalse(
+            com.example.data.vehicle.Vehicle360PackManager.isAllowedImageUrl(
+                "https://untrusted-host.example.com/front.webp"
+            )
+        )
+
+        // Standard 5 turntable angles & progress calculation
+        assertEquals(5, com.example.data.vehicle.VehicleAngleKey.entries.size)
+        val working = com.example.data.vehicle.VehiclePackUiState.Working(
+            modelId = "toyota_landcruiser_300",
+            colorId = "white",
+            stepIndex = 2,
+            totalSteps = 5,
+            statusAr = "جاري التجهيز",
+            isAiTask = true
+        )
+        assertEquals(0.4f, working.progress, 0.001f)
     }
 }
 

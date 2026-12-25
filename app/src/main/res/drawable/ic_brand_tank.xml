@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="48dp"
+    android:viewportWidth="192"
+    android:viewportHeight="48">
+    <!-- Bold rugged angular shield crest for TANK off-road brand -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E8EEF6"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="miter"
+        android:pathData="M14,10 L38,10 L42,16 L42,30 L26,40 L10,30 L10,16 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F4F7FC"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="square"
+        android:pathData="M17,17 L35,17 M26,17 L26,33" />
+    <!-- Bold block wordmark TANK -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F4F7FC"
+        android:strokeWidth="2.9"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:pathData="M56,17 L72,17 M64,17 L64,31 M79,31 L87,17 L95,31 M82,26.5 L92,26.5 M104,31 L104,17 L118,31 L118,17 M129,17 L129,31 M143,17 L130,24 L144,31" />
+</vector>

@@ -1,0 +1,28 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="48dp"
+    android:viewportWidth="192"
+    android:viewportHeight="48">
+    <!-- Sleek rounded trapezoid emblem with tapered H for Honda -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E8EEF6"
+        android:strokeWidth="2.4"
+        android:strokeLineJoin="round"
+        android:pathData="M11,11 L41,11 L38,37 L14,37 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F4F7FC"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M18,15 L20,33 M34,15 L32,33 M19.5,25.5 L32.5,25.5" />
+    <!-- Geometric wordmark HONDA -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F4F7FC"
+        android:strokeWidth="2.7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M56,17 L56,31 M68,17 L68,31 M56,24 L68,24 M85,17 A7,7 0 1,0 85,31 A7,7 0 1,0 85,17 Z M102,31 L102,17 L115,31 L115,17 M125,17 L125,31 L132,31 C136.5,31 139,28 139,24 C139,20 136.5,17 132,17 Z M147,31 L154,17 L161,31 M149.5,26.5 L158.5,26.5" />
+</vector>

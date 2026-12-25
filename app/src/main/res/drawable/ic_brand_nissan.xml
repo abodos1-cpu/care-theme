@@ -1,0 +1,30 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="48dp"
+    android:viewportWidth="192"
+    android:viewportHeight="48">
+    <!-- Sleek modern Nissan-inspired open circle emblem + geometric accent -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E8EEF6"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:pathData="M24,9 A15,15 0 1,1 23.9,9" />
+    <path
+        android:fillColor="#0E141E"
+        android:pathData="M7,19 L41,19 L41,29 L7,29 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E8EEF6"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M9,19 L39,19 M9,29 L39,29" />
+    <!-- Geometric wordmark NISSAN -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F4F7FC"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M56,31 L56,17 L68,31 L68,17 M77,17 L77,31 M96,17 L87,17 C85,17 85,23.5 87,23.5 L94,23.5 C96,23.5 96,31 94,31 L85,31 M115,17 L106,17 C104,17 104,23.5 106,23.5 L113,23.5 C115,23.5 115,31 113,31 L104,31 M123,31 L130,17 L137,31 M125.5,26.5 L134.5,26.5 M146,31 L146,17 L158,31 L158,17" />
+</vector>

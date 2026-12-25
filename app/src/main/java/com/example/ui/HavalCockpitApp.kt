@@ -1404,10 +1404,22 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                         }
 
                         if (showVehicleSelectorDialog) {
+                            val vehiclePackState by viewModel.vehiclePackUiState.collectAsStateWithLifecycle()
                             VehicleSelectorDialog(
                                 settings = state.settings,
+                                packUiState = vehiclePackState,
+                                onDownloadVehiclePack = viewModel::downloadOrGenerateVehiclePack,
+                                onEnhanceVehiclePackWithAi = viewModel::enhanceVehiclePackWithAi,
+                                onRestoreOriginalPack = viewModel::restoreOriginalVehiclePack,
+                                onDeleteCachedPack = viewModel::deleteCachedVehiclePack,
+                                onCancelPackTask = viewModel::cancelVehiclePackTask,
+                                onClearPackStatus = viewModel::clearVehiclePackStatus,
+                                onDecodeVinAndMatch = viewModel::decodeVinForVehicleSelector,
                                 onConfirmSelection = viewModel::setSelectedVehicleProfile,
-                                onDismiss = { showVehicleSelectorDialog = false }
+                                onDismiss = {
+                                    viewModel.clearVehiclePackStatus()
+                                    showVehicleSelectorDialog = false
+                                }
                             )
                         }
 

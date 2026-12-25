@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="48dp"
+    android:viewportWidth="192"
+    android:viewportHeight="48">
+    <!-- Sleek oval emblem with stylized slanted H -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E8EEF6"
+        android:strokeWidth="2.4"
+        android:pathData="M6,24 A20,12 0 1,0 46,24 A20,12 0 1,0 6,24 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F4F7FC"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M18,31 L22,17 M34,17 L30,31 M19.5,25.5 C23,23 29,25 32.5,22.5" />
+    <!-- Geometric wordmark HYUNDAI -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F4F7FC"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M56,17 L56,31 M66,17 L66,31 M56,24 L66,24 M73,17 L78,24 L83,17 M78,24 L78,31 M90,17 L90,27 C90,30 92,31 95,31 C98,31 100,30 100,27 L100,17 M108,31 L108,17 L119,31 L119,17 M127,17 L127,31 L133,31 C137,31 139,28 139,24 C139,20 137,17 133,17 Z M146,31 L152,17 L158,31 M148,26.5 L156,26.5 M166,17 L166,31" />
+</vector>

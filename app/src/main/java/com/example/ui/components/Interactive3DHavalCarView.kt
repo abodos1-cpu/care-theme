@@ -80,13 +80,17 @@ import androidx.compose.ui.unit.dp
 import com.example.data.preferences.VehicleColorOption
 import com.example.data.preferences.resolveVehicleModel
 import com.example.data.preferences.resolveVehicleTurntableDrawables
+import com.example.data.vehicle.CachedVehiclePackFiles
+import com.example.data.vehicle.Vehicle360PackManager
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.CockpitCardElevated
 import com.example.ui.theme.CockpitOutline
 import com.example.ui.theme.LocalCockpitAccent
 import com.example.ui.theme.LocalCockpitTextColors
 import com.example.ui.theme.ObsidianBlack
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -107,9 +111,22 @@ data class CarKeyframeFrame(
     val keyframeYawDeg: Float
 )
 
+private sealed interface CarFrameSource {
+    val cacheKey: String
+
+    data class Resource(@DrawableRes val resId: Int) : CarFrameSource {
+        override val cacheKey: String get() = "res:$resId"
+    }
+
+    data class LocalFile(val path: String, val lastModified: Long) : CarFrameSource {
+        override val cacheKey: String get() = "file:$path@$lastModified"
+    }
+}
+
 private data class CarKeyframeSpec(
     val yawDeg: Float,
     @DrawableRes val drawableRes: Int,
+    val source: CarFrameSource,
     val flipX: Boolean,
     val labelAr: String,
     val baseScale: Float
@@ -117,18 +134,32 @@ private data class CarKeyframeSpec(
 
 private fun buildKeyframesFor(
     modelId: String,
-    color: VehicleColorOption
+    color: VehicleColorOption,
+    cachedPack: CachedVehiclePackFiles? = null
 ): List<CarKeyframeSpec> {
     val drawables = resolveVehicleTurntableDrawables(modelId, color)
+    fun srcFor(file: File?, @DrawableRes fallbackRes: Int): CarFrameSource {
+        return if (file != null && file.isFile && file.length() > 100) {
+            CarFrameSource.LocalFile(file.absolutePath, file.lastModified())
+        } else {
+            CarFrameSource.Resource(fallbackRes)
+        }
+    }
+    val frontSrc = srcFor(cachedPack?.front, drawables.front)
+    val frontSideSrc = srcFor(cachedPack?.frontSide, drawables.frontSide)
+    val sideSrc = srcFor(cachedPack?.side, drawables.side)
+    val rearSideSrc = srcFor(cachedPack?.rearSide, drawables.rearSide)
+    val rearSrc = srcFor(cachedPack?.rear, drawables.rear)
+
     return listOf(
-        CarKeyframeSpec(0f, drawables.front, false, "أمامي مباشر", 0.90f),
-        CarKeyframeSpec(45f, drawables.frontSide, true, "أمامي مائل يمين", 0.95f),
-        CarKeyframeSpec(90f, drawables.side, false, "الجانب الأيمن", 0.98f),
-        CarKeyframeSpec(135f, drawables.rearSide, false, "خلفي مائل يمين", 0.96f),
-        CarKeyframeSpec(180f, drawables.rear, false, "خلفي مباشر", 0.90f),
-        CarKeyframeSpec(225f, drawables.rearSide, true, "خلفي مائل يسار", 0.96f),
-        CarKeyframeSpec(270f, drawables.side, true, "الجانب الأيسر", 0.98f),
-        CarKeyframeSpec(315f, drawables.frontSide, false, "أمامي مائل يسار", 0.95f)
+        CarKeyframeSpec(0f, drawables.front, frontSrc, false, "أمامي مباشر", 0.90f),
+        CarKeyframeSpec(45f, drawables.frontSide, frontSideSrc, true, "أمامي مائل يمين", 0.95f),
+        CarKeyframeSpec(90f, drawables.side, sideSrc, false, "الجانب الأيمن", 0.98f),
+        CarKeyframeSpec(135f, drawables.rearSide, rearSideSrc, false, "خلفي مائل يمين", 0.96f),
+        CarKeyframeSpec(180f, drawables.rear, rearSrc, false, "خلفي مباشر", 0.90f),
+        CarKeyframeSpec(225f, drawables.rearSide, rearSideSrc, true, "خلفي مائل يسار", 0.96f),
+        CarKeyframeSpec(270f, drawables.side, sideSrc, true, "الجانب الأيسر", 0.98f),
+        CarKeyframeSpec(315f, drawables.frontSide, frontSideSrc, false, "أمامي مائل يسار", 0.95f)
     )
 }
 
@@ -136,36 +167,52 @@ private val DEFAULT_KEYFRAMES = buildKeyframesFor("haval_h9_2022", VehicleColorO
 
 /**
  * In-memory LRU-bounded pre-warmed GPU texture cache for multi-model 360° turntable keyframes.
- * Pre-decodes the active vehicle/color's 5 studio cutouts on Dispatchers.IO so drag/fling
- * runs at native 60fps with zero disk latency or frame drops while bounding heap usage.
+ * Supports both bundled drawables and permanent offline cached WebP files on Dispatchers.IO so
+ * drag/fling runs at native 60fps with zero disk latency or frame drops while bounding heap usage.
  */
 private object CarTurntableBitmapCache {
-    private const val MAX_CACHED_PAINTERS = 18
-    private val lruMap = LinkedHashMap<Int, BitmapPainter>(MAX_CACHED_PAINTERS + 4, 0.75f, true)
-    private val painters = ConcurrentHashMap<Int, BitmapPainter>()
+    private const val MAX_CACHED_PAINTERS = 20
+    private val lruMap = LinkedHashMap<String, BitmapPainter>(MAX_CACHED_PAINTERS + 4, 0.75f, true)
+    private val painters = ConcurrentHashMap<String, BitmapPainter>()
     private val readyCount = mutableIntStateOf(0)
     private val mutex = Mutex()
 
-    private fun decodeResampledPainter(appCtx: Context, @DrawableRes resId: Int): BitmapPainter? {
+    private fun decodeResampledPainter(appCtx: Context, source: CarFrameSource): BitmapPainter? {
         return runCatching {
-            val boundsOpts = BitmapFactory.Options().apply {
-                inJustDecodeBounds = true
-            }
-            BitmapFactory.decodeResource(appCtx.resources, resId, boundsOpts)
             val targetW = 640
-            var sampleSize = 1
-            val rawWidth = boundsOpts.outWidth
-            if (rawWidth > 0) {
-                while ((rawWidth / (sampleSize * 2)) >= targetW) {
-                    sampleSize *= 2
+            val rawBmp: Bitmap? = when (source) {
+                is CarFrameSource.Resource -> {
+                    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeResource(appCtx.resources, source.resId, boundsOpts)
+                    var sampleSize = 1
+                    val rawWidth = boundsOpts.outWidth
+                    if (rawWidth > 0) {
+                        while ((rawWidth / (sampleSize * 2)) >= targetW) sampleSize *= 2
+                    }
+                    val decodeOpts = BitmapFactory.Options().apply {
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                        inScaled = false
+                        inSampleSize = sampleSize
+                    }
+                    BitmapFactory.decodeResource(appCtx.resources, source.resId, decodeOpts)
+                }
+
+                is CarFrameSource.LocalFile -> {
+                    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(source.path, boundsOpts)
+                    var sampleSize = 1
+                    val rawWidth = boundsOpts.outWidth
+                    if (rawWidth > 0) {
+                        while ((rawWidth / (sampleSize * 2)) >= targetW) sampleSize *= 2
+                    }
+                    val decodeOpts = BitmapFactory.Options().apply {
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                        inSampleSize = sampleSize
+                    }
+                    BitmapFactory.decodeFile(source.path, decodeOpts)
                 }
             }
-            val decodeOpts = BitmapFactory.Options().apply {
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-                inScaled = false
-                inSampleSize = sampleSize
-            }
-            BitmapFactory.decodeResource(appCtx.resources, resId, decodeOpts)?.let { bmp ->
+            rawBmp?.let { bmp ->
                 val scaled = if (bmp.width > targetW) {
                     val targetH = ((bmp.height.toFloat() / bmp.width.toFloat()) * targetW)
                         .roundToInt()
@@ -187,33 +234,36 @@ private object CarTurntableBitmapCache {
 
     suspend fun ensureModelColorPrewarmed(
         context: Context,
-        drawables: List<Int>,
-        @DrawableRes priorityResId: Int
+        sources: List<CarFrameSource>,
+        prioritySource: CarFrameSource
     ) {
-        val orderedIds = buildList {
-            if (priorityResId in drawables) add(priorityResId)
-            drawables.forEach { if (it != priorityResId) add(it) }
+        val uniqueSources = sources.distinctBy { it.cacheKey }
+        val ordered = buildList {
+            if (uniqueSources.any { it.cacheKey == prioritySource.cacheKey }) add(prioritySource)
+            uniqueSources.forEach { if (it.cacheKey != prioritySource.cacheKey) add(it) }
         }
-        if (orderedIds.all { painters.containsKey(it) }) return
+        val activeKeys = ordered.map { it.cacheKey }.toSet()
+        if (ordered.all { painters.containsKey(it.cacheKey) }) return
         val appCtx = context.applicationContext
         mutex.withLock {
-            if (orderedIds.all { painters.containsKey(it) }) return
+            if (ordered.all { painters.containsKey(it.cacheKey) }) return
             var decodedSecondary = false
-            for ((index, resId) in orderedIds.withIndex()) {
-                val existing = synchronized(lruMap) { lruMap[resId] }
+            for ((index, src) in ordered.withIndex()) {
+                val key = src.cacheKey
+                val existing = synchronized(lruMap) { lruMap[key] }
                 if (existing != null) {
-                    painters[resId] = existing
+                    painters[key] = existing
                     continue
                 }
                 val decoded = withContext(Dispatchers.IO) {
-                    decodeResampledPainter(appCtx, resId)
+                    decodeResampledPainter(appCtx, src)
                 }
                 if (decoded != null) {
                     synchronized(lruMap) {
-                        lruMap[resId] = decoded
-                        painters[resId] = decoded
+                        lruMap[key] = decoded
+                        painters[key] = decoded
                         while (lruMap.size > MAX_CACHED_PAINTERS) {
-                            val evictKey = lruMap.keys.firstOrNull { it !in orderedIds } ?: break
+                            val evictKey = lruMap.keys.firstOrNull { it !in activeKeys } ?: break
                             lruMap.remove(evictKey)
                             painters.remove(evictKey)
                         }
@@ -238,9 +288,10 @@ private object CarTurntableBitmapCache {
     }
 
     @Composable
-    fun painterFor(@DrawableRes resId: Int): Painter? {
-        val cachedSnapshot = if (painters.containsKey(resId)) -1 else readyCount.intValue
-        return remember(resId, cachedSnapshot) { painters[resId] }
+    fun painterFor(source: CarFrameSource): Painter? {
+        val key = source.cacheKey
+        val cachedSnapshot = if (painters.containsKey(key)) -1 else readyCount.intValue
+        return remember(key, cachedSnapshot) { painters[key] }
     }
 }
 
@@ -326,20 +377,26 @@ fun Interactive3DHavalCarView(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val packRevision by Vehicle360PackManager.packRevisionFlow.collectAsStateWithLifecycle()
     val modelSpec = remember(vehicleModelId) { resolveVehicleModel(vehicleModelId) }
     val targetColorOption = remember(vehicleColorId) { VehicleColorOption.fromId(vehicleColorId) }
-    val activeKeyframes = remember(modelSpec.id, targetColorOption) {
-        buildKeyframesFor(modelSpec.id, targetColorOption)
+    val cachedPack = remember(modelSpec.id, targetColorOption.id, packRevision) {
+        Vehicle360PackManager.resolveCachedPack(context, modelSpec.id, targetColorOption.id)
+    }
+    val activeKeyframes = remember(modelSpec.id, targetColorOption, cachedPack, packRevision) {
+        buildKeyframesFor(modelSpec.id, targetColorOption, cachedPack)
     }
 
-    val initialPriorityResId = remember(yawDeg, modelSpec.id, targetColorOption) {
-        resolveNearestCarKeyframe(yawDeg, modelSpec.id, targetColorOption.id).drawableRes
+    val initialPrioritySource = remember(yawDeg, activeKeyframes) {
+        val norm = normalizeCarYawDeg(yawDeg)
+        val idx = (((norm + 22.5f) / 45f).toInt()) % activeKeyframes.size
+        activeKeyframes[idx].source
     }
-    LaunchedEffect(modelSpec.id, targetColorOption, initialPriorityResId) {
+    LaunchedEffect(activeKeyframes, initialPrioritySource) {
         CarTurntableBitmapCache.ensureModelColorPrewarmed(
             context = context,
-            drawables = activeKeyframes.map { it.drawableRes }.distinct(),
-            priorityResId = initialPriorityResId
+            sources = activeKeyframes.map { it.source }.distinctBy { it.cacheKey },
+            prioritySource = initialPrioritySource
         )
     }
 
@@ -411,7 +468,7 @@ fun Interactive3DHavalCarView(
         }
     }
     val activeSpec = activeKeyframes[nearestIndex]
-    val activePainter = CarTurntableBitmapCache.painterFor(activeSpec.drawableRes)
+    val activePainter = CarTurntableBitmapCache.painterFor(activeSpec.source)
 
     Box(
         modifier = modifier
