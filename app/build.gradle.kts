@@ -18,7 +18,7 @@ android {
     targetSdk = 36
     val ciVersionCode = (project.findProperty("ciVersionCode") as? String)?.toIntOrNull()
     versionCode = ciVersionCode ?: 15
-    versionName = "3.3"
+    versionName = "3.4"
 
     val googleServicesFile = file("google-services.json")
     val hasDefaultWebClientId =

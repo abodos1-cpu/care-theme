@@ -124,24 +124,62 @@ jobs:
         env:
           AUTHORIZED_DEVICE_ID: ${{ secrets.AUTHORIZED_DEVICE_ID }}
           DEVICE_ACTIVATION_SECRET: ${{ secrets.DEVICE_ACTIVATION_SECRET }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           set -eo pipefail
           LOG=/tmp/gradle_build.log
           trap 'MSG=$(grep -A 4 -iE "^FAILURE:|What went wrong:|Caused by:|(^|[[:space:]])e: |^ERROR:|Exception" "$LOG" 2>/dev/null | head -n 16 | tr "\n" " "); [ -z "$MSG" ] && MSG=$(tail -n 15 "$LOG" 2>/dev/null | tr "\n" " "); echo "::error title=Gradle Build Failed::$MSG"' ERR
 
-          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            python3 - <<'PY'
+import os, json, sys
+raw = os.environ.get("GOOGLE_SERVICES_JSON", "").lstrip("\ufeff").strip()
+try:
+    data = json.loads(raw)
+except Exception as e:
+    print(f"::error::GOOGLE_SERVICES_JSON secret is not valid JSON: {e}")
+    sys.exit(1)
+with open("app/google-services.json", "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2)
+print("::notice::Wrote app/google-services.json from GOOGLE_SERVICES_JSON secret (overwriting any placeholder file).")
+PY
+          elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             if printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n\t ' | base64 -d > app/google-services.json 2>/dev/null \
               && python3 -m json.tool app/google-services.json >/dev/null 2>&1; then
-              echo "::notice::Restored valid app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+              echo "::notice::Wrote app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
             else
               rm -f app/google-services.json
-              echo "::warning::GOOGLE_SERVICES_JSON_BASE64 secret is invalid JSON or Base64; continuing without Firebase config."
+              echo "::error::GOOGLE_SERVICES_JSON_BASE64 secret is invalid JSON or Base64."
+              exit 1
             fi
           fi
+
           if [ ! -f app/google-services.json ]; then
-            echo "::warning::app/google-services.json is missing from the repository; Firebase Auth/Firestore/AI will stay unconfigured in the CI APK unless provided via GOOGLE_SERVICES_JSON_BASE64."
+            echo "::error::app/google-services.json is missing! Add secret GOOGLE_SERVICES_JSON in GitHub -> Settings -> Secrets and variables -> Actions."
+            exit 1
           fi
+
+          python3 - <<'PY'
+import json, sys
+with open("app/google-services.json", "r", encoding="utf-8") as f:
+    data = json.load(f)
+project_id = data.get("project_info", {}).get("project_id", "")
+if not project_id or "remixed" in project_id.lower() or "placeholder" in project_id.lower():
+    print(f"::error::app/google-services.json has placeholder project_id ({project_id}). Paste real app/google-services.json into GOOGLE_SERVICES_JSON secret.")
+    sys.exit(1)
+clients = data.get("client", [])
+matched = [c for c in clients if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == "com.aistudio.havalh9.dashkx"]
+if not matched:
+    print("::error::app/google-services.json does not contain package com.aistudio.havalh9.dashkx.")
+    sys.exit(1)
+oauth_clients = matched[0].get("oauth_client", [])
+has_web = any(c.get("client_type") == 3 and c.get("client_id", "").endswith(".apps.googleusercontent.com") for c in oauth_clients)
+if not has_web:
+    print("::error::app/google-services.json is missing OAuth Web Client (client_type: 3) required for Google Sign-In.")
+    sys.exit(1)
+print(f"::notice::Verified app/google-services.json for project={project_id} with valid Google Sign-In Web Client.")
+PY
 
           if [ -n "$AUTHORIZED_DEVICE_ID" ] || [ -n "$DEVICE_ACTIVATION_SECRET" ]; then
             cp .env.example .env
@@ -162,6 +200,14 @@ jobs:
           fi
           "$GRADLE_CMD" :app:testDebugUnitTest --tests com.example.ExampleUnitTest --no-daemon --no-configuration-cache --console=plain 2>&1 | tee "$LOG"
           "$GRADLE_CMD" assembleDebug -PciVersionCode="$EFFECTIVE_CODE" --no-daemon --no-configuration-cache --stacktrace --console=plain 2>&1 | tee -a "$LOG"
+
+          GEN_XML="app/build/generated/res/processDebugGoogleServices/values/values.xml"
+          if [ ! -f "$GEN_XML" ] || ! grep -q 'name="default_web_client_id"[^>]*>[^<]*\.apps\.googleusercontent\.com<' "$GEN_XML"; then
+            echo "::error::Generated APK resources are missing default_web_client_id! Aborting release so a broken APK is not published."
+            cat "$GEN_XML" 2>/dev/null || true
+            exit 1
+          fi
+          echo "::notice::Confirmed default_web_client_id is embedded in APK resources."
           cp app/build/outputs/apk/debug/app-debug.apk car-theme.apk
 
       - name: Upload APK Artifact

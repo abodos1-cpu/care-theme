@@ -975,8 +975,8 @@ private fun OtaUpdateLockScreenButton(
                 is ApkInstallUiState.Installing -> "جاري تجهيز التثبيت..."
                 is ApkInstallUiState.Failed -> apkInstallState.messageAr
                 else -> when (appUpdateState) {
-                    is UpdateCheckState.UpdateAvailable -> "تحديث متاح (${appUpdateState.latestVersionName}) — تثبيت مباشر"
-                    is UpdateCheckState.UpToDate -> "التطبيق محدّث (${appUpdateState.currentVersionName})"
+                    is UpdateCheckState.UpdateAvailable -> "تحديث متاح (${appUpdateState.latestVersionName} • #${appUpdateState.latestVersionCode ?: ""}) — تثبيت مباشر"
+                    is UpdateCheckState.UpToDate -> "التطبيق محدّث (${appUpdateState.currentVersionName} • #${appUpdateState.currentVersionCode})"
                     is UpdateCheckState.Error -> appUpdateState.messageAr
                     else -> "التحقق من التحديث المباشر (OTA)"
                 }
