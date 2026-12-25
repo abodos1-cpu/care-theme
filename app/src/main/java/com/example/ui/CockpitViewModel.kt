@@ -1526,10 +1526,12 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 _vehiclePackUiState.value = VehiclePackUiState.Idle
                 throw e
             } catch (e: Exception) {
+                val isAppCheck = com.example.data.vehicle.VehicleAiImageEnhancer.isAppCheckError(e)
                 _vehiclePackUiState.value = VehiclePackUiState.Error(
                     modelId = model.id,
                     colorId = color.id,
-                    messageAr = e.localizedMessage ?: "تعذر توليد مجسم 360° حالياً. تحقق من الإنترنت وحاول مجدداً."
+                    messageAr = e.localizedMessage ?: "تعذر توليد مجسم 360° حالياً. تحقق من الإنترنت وحاول مجدداً.",
+                    isAppCheckError = isAppCheck
                 )
             }
         }
@@ -1567,10 +1569,12 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 _vehiclePackUiState.value = VehiclePackUiState.Idle
                 throw e
             } catch (e: Exception) {
+                val isAppCheck = com.example.data.vehicle.VehicleAiImageEnhancer.isAppCheckError(e)
                 _vehiclePackUiState.value = VehiclePackUiState.Error(
                     modelId = model.id,
                     colorId = color.id,
-                    messageAr = e.localizedMessage ?: "تعذر تحسين الصور بالذكاء الاصطناعي. حاول مجدداً."
+                    messageAr = e.localizedMessage ?: "تعذر تحسين الصور بالذكاء الاصطناعي. حاول مجدداً.",
+                    isAppCheckError = isAppCheck
                 )
             }
         }

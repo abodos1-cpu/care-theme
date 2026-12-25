@@ -243,34 +243,52 @@ class ExampleRobolectricTest {
             )
         )
 
-        // 3. Real user phone / car head-unit running GitHub Debug APK (NO debug token extra)
+        // 3. Real user phone / car head-unit running GitHub Debug APK (NO debug token extra, NO user token)
         assertEquals(
             com.example.data.advisor.AppCheckProviderChoice.RECAPTCHA_ENTERPRISE,
             com.example.data.advisor.resolveAppCheckProviderChoice(
                 isDebugBuild = true,
                 intentDebugToken = null,
+                customUserDebugToken = null,
                 hasCachedIntentDebugToken = false,
                 recaptchaSiteKey = siteKey
             )
         )
 
-        // 4. Release APK always uses reCAPTCHA Enterprise
+        // 4. Sideloaded phone / car head-unit with user-activated Firebase Console debug token
+        val validUuid = "12345678-1234-4123-8123-1234567890ab"
+        assertTrue(com.example.data.advisor.isValidAppCheckDebugTokenFormat(validUuid))
+        assertFalse(com.example.data.advisor.isValidAppCheckDebugTokenFormat("not-a-valid-uuid"))
+        assertEquals(
+            com.example.data.advisor.AppCheckProviderChoice.DEBUG_WITH_USER_TOKEN,
+            com.example.data.advisor.resolveAppCheckProviderChoice(
+                isDebugBuild = true,
+                intentDebugToken = null,
+                customUserDebugToken = validUuid,
+                hasCachedIntentDebugToken = false,
+                recaptchaSiteKey = siteKey
+            )
+        )
+
+        // 5. Release APK without user token always uses reCAPTCHA Enterprise
         assertEquals(
             com.example.data.advisor.AppCheckProviderChoice.RECAPTCHA_ENTERPRISE,
             com.example.data.advisor.resolveAppCheckProviderChoice(
                 isDebugBuild = false,
                 intentDebugToken = "ignored-in-release",
+                customUserDebugToken = null,
                 hasCachedIntentDebugToken = true,
                 recaptchaSiteKey = siteKey
             )
         )
 
-        // 5. Fallback if site key missing in debug vs release
+        // 6. Fallback if site key missing in debug vs release
         assertEquals(
             com.example.data.advisor.AppCheckProviderChoice.DEBUG_FALLBACK,
             com.example.data.advisor.resolveAppCheckProviderChoice(
                 isDebugBuild = true,
                 intentDebugToken = null,
+                customUserDebugToken = null,
                 hasCachedIntentDebugToken = false,
                 recaptchaSiteKey = ""
             )
@@ -280,10 +298,58 @@ class ExampleRobolectricTest {
             com.example.data.advisor.resolveAppCheckProviderChoice(
                 isDebugBuild = false,
                 intentDebugToken = null,
+                customUserDebugToken = null,
                 hasCachedIntentDebugToken = false,
                 recaptchaSiteKey = ""
             )
         )
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun vehicleFrameProcessorPurifiesStudioBackdropAndAlignsAnglesCleanly() {
+        // Synthesize a 320x200 studio image with solid white backdrop + centered blue vehicle + corner speckle
+        val raw = android.graphics.Bitmap.createBitmap(320, 200, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(raw)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        val carPaint = android.graphics.Paint().apply { color = android.graphics.Color.rgb(30, 80, 170) }
+        canvas.drawRect(60f, 55f, 260f, 155f, carPaint)
+        // Detached corner artifact speckle (4x4 px)
+        canvas.drawRect(14f, 14f, 18f, 18f, carPaint)
+
+        val processed = com.example.data.vehicle.VehicleFrameProcessor.normalizeStudioFrame(
+            source = raw,
+            applyClarityPolish = true,
+            angle = com.example.data.vehicle.VehicleAngleKey.SIDE
+        )
+        assertEquals(com.example.data.vehicle.VehicleFrameProcessor.CANVAS_WIDTH, processed.width)
+        assertEquals(com.example.data.vehicle.VehicleFrameProcessor.CANVAS_HEIGHT, processed.height)
+        // Outer corner must be fully transparent after studio backdrop removal
+        assertEquals(0, android.graphics.Color.alpha(processed.getPixel(4, 4)))
+        // Center of aligned vehicle must remain opaque
+        assertTrue(android.graphics.Color.alpha(processed.getPixel(processed.width / 2, processed.height / 2)) > 200)
+
+        // Front angle rect should stay subtly shorter than full height so front & side rooflines align smoothly
+        val frontRect = com.example.data.vehicle.VehicleFrameProcessor.computeAlignedDestRect(
+            subjectWidth = 400,
+            subjectHeight = 320,
+            angle = com.example.data.vehicle.VehicleAngleKey.FRONT
+        )
+        val sideRect = com.example.data.vehicle.VehicleFrameProcessor.computeAlignedDestRect(
+            subjectWidth = 640,
+            subjectHeight = 300,
+            angle = com.example.data.vehicle.VehicleAngleKey.SIDE
+        )
+        assertEquals(frontRect.bottom, sideRect.bottom)
+        assertTrue(frontRect.height() <= sideRect.height() + 40)
+
+        // Opaque reference anchor helper must flatten transparency onto studio fill
+        val refAnchor = com.example.data.vehicle.VehicleFrameProcessor.createOpaqueReferenceBitmap(processed)
+        assertEquals(255, android.graphics.Color.alpha(refAnchor.getPixel(2, 2)))
+
+        raw.recycle()
+        processed.recycle()
+        refAnchor.recycle()
     }
 }
 

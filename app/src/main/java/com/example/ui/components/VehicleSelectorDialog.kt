@@ -1,5 +1,9 @@
 package com.example.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -35,6 +39,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -43,6 +48,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
@@ -63,8 +69,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.example.data.advisor.activateUserAppCheckDebugToken
+import com.example.data.advisor.getOrCreateLocalDeviceDebugToken
+import com.example.data.advisor.hasUserActivatedAppCheckDebugToken
+import com.example.data.advisor.resetToAutomaticRecaptchaAppCheck
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -964,6 +979,18 @@ private fun Vehicle360PreviewAndPipelineStage(
                             label = "vin_360_build_progress"
                         )
                         val pct = (working.progress * 100f).roundToInt().coerceIn(0, 100)
+                        val livePreviewBitmap by produceState<ImageBitmap?>(initialValue = null, working.previewFilePath) {
+                            val path = working.previewFilePath
+                            value = if (path.isNullOrBlank()) {
+                                null
+                            } else {
+                                withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        BitmapFactory.decodeFile(path)?.asImageBitmap()
+                                    }.getOrNull()
+                                }
+                            }
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -971,6 +998,17 @@ private fun Vehicle360PreviewAndPipelineStage(
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
+                            if (livePreviewBitmap != null) {
+                                Image(
+                                    bitmap = livePreviewBitmap!!,
+                                    contentDescription = "معاينة حية لـ $displayName",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(86.dp)
+                                        .padding(bottom = 6.dp)
+                                )
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1323,34 +1361,77 @@ private fun Vehicle360PreviewAndPipelineStage(
             }
         }
 
-        // Status Feedback Strip (Error or Success)
+        // Status Feedback Strip (Error + Sideload App Check Repair Helper, or Success)
         if (isErrorOnThis) {
             val err = packUiState as VehiclePackUiState.Error
+            val stageContext = LocalContext.current
             Surface(
                 color = StatusCritical.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, StatusCritical.copy(alpha = 0.55f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.WarningAmber,
-                        contentDescription = null,
-                        tint = StatusCritical,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = err.messageAr,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = StatusCritical,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = StatusCritical,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .size(16.dp)
+                        )
+                        Text(
+                            text = err.messageAr,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StatusCritical,
+                            maxLines = 5,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (!err.isAppCheckError) {
+                        OutlinedButton(
+                            onClick = onGenerateNow,
+                            border = BorderStroke(1.dp, StatusCritical.copy(alpha = 0.65f)),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("retry_vehicle_pack_generation_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                tint = StatusCritical,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "إعادة المحاولة والاستكمال من آخر زاوية",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
+            }
+
+            if (err.isAppCheckError) {
+                SideloadAppCheckRepairCard(
+                    context = stageContext,
+                    accentColor = accentColor,
+                    onActivatedAndRetry = onGenerateNow
+                )
             }
         } else if (isSuccessOnThis) {
             val ok = packUiState as VehiclePackUiState.Success
@@ -1377,6 +1458,167 @@ private fun Vehicle360PreviewAndPipelineStage(
                         color = StatusOptimal,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SideloadAppCheckRepairCard(
+    context: Context,
+    accentColor: Color,
+    onActivatedAndRetry: () -> Unit
+) {
+    val defaultDeviceToken = remember(context) { getOrCreateLocalDeviceDebugToken(context) }
+    var tokenInput by remember(defaultDeviceToken) { mutableStateOf(defaultDeviceToken) }
+    var alreadyActive by remember(context) { mutableStateOf(hasUserActivatedAppCheckDebugToken(context)) }
+    var helperFeedback by remember { mutableStateOf<String?>(null) }
+
+    Surface(
+        color = CockpitCardElevated,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("sideload_appcheck_repair_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "تفعيل توليد الصور للأجهزة المثبّتة من خارج Google Play",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = accentColor
+                )
+            }
+            Text(
+                text = "انسخ الرمز أدناه وأضفه مرة واحدة في Firebase Console ← App Check ← Apps ← Manage debug tokens، ثم اضغط تفعيل وإعادة التوليد:",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary
+            )
+            OutlinedTextField(
+                value = tokenInput,
+                onValueChange = {
+                    tokenInput = it.trim()
+                    helperFeedback = null
+                },
+                singleLine = true,
+                placeholder = {
+                    Text(
+                        text = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accentColor,
+                    unfocusedBorderColor = CockpitOutline,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("appcheck_debug_token_input")
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("AppCheckDebugToken", tokenInput))
+                        Toast.makeText(context, "تم نسخ رمز التحقق ✓", Toast.LENGTH_SHORT).show()
+                    },
+                    border = BorderStroke(1.dp, CockpitOutline),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("copy_appcheck_debug_token_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = "نسخ الرمز",
+                        tint = accentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "نسخ",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Button(
+                    onClick = {
+                        val ok = activateUserAppCheckDebugToken(context, tokenInput)
+                        if (ok) {
+                            alreadyActive = true
+                            helperFeedback = null
+                            Toast.makeText(context, "تم تفعيل الرمز — جاري توليد 360° الآن ✓", Toast.LENGTH_SHORT).show()
+                            onActivatedAndRetry()
+                        } else {
+                            helperFeedback = "الرمز يجب أن يكون بصيغة UUID صحيحة (مثل: 12345678-1234-1234-1234-1234567890ab)."
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentColor,
+                        contentColor = ObsidianBlack
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("activate_appcheck_debug_token_button")
+                ) {
+                    Text(
+                        text = "تفعيل وإعادة التوليد الآن",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = ObsidianBlack,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (!helperFeedback.isNullOrBlank()) {
+                Text(
+                    text = helperFeedback!!,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = StatusCritical
+                )
+            }
+            if (alreadyActive) {
+                TextButton(
+                    onClick = {
+                        resetToAutomaticRecaptchaAppCheck(context)
+                        alreadyActive = false
+                        Toast.makeText(context, "تمت العودة للتحقق التلقائي (reCAPTCHA)", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = "العودة للتحقق التلقائي (reCAPTCHA)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
                     )
                 }
             }

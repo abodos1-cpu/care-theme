@@ -274,11 +274,12 @@ private object CarTurntableBitmapCache {
                         decodedSecondary = true
                     }
                 }
+                val isFastLocalFile = src is CarFrameSource.LocalFile
                 if (index == 0) {
-                    // Let initial SurfaceSyncGroup and first layout settle before prewarming remaining angles
-                    delay(1400L)
+                    // Let initial SurfaceSyncGroup settle for heavy bundled drawables; local 360° WebP packs decode rapidly
+                    delay(if (isFastLocalFile) 16L else 1400L)
                 } else {
-                    delay(140L)
+                    delay(if (isFastLocalFile) 16L else 140L)
                 }
             }
             if (decodedSecondary) {
@@ -288,10 +289,12 @@ private object CarTurntableBitmapCache {
     }
 
     @Composable
-    fun painterFor(source: CarFrameSource): Painter? {
+    fun painterFor(source: CarFrameSource, fallbackSources: List<CarFrameSource> = emptyList()): Painter? {
         val key = source.cacheKey
         val cachedSnapshot = if (painters.containsKey(key)) -1 else readyCount.intValue
-        return remember(key, cachedSnapshot) { painters[key] }
+        return remember(key, cachedSnapshot, fallbackSources) {
+            painters[key] ?: fallbackSources.firstNotNullOfOrNull { painters[it.cacheKey] }
+        }
     }
 }
 
@@ -468,7 +471,8 @@ fun Interactive3DHavalCarView(
         }
     }
     val activeSpec = activeKeyframes[nearestIndex]
-    val activePainter = CarTurntableBitmapCache.painterFor(activeSpec.source)
+    val fallbackSources = remember(activeKeyframes) { activeKeyframes.map { it.source }.distinctBy { it.cacheKey } }
+    val activePainter = CarTurntableBitmapCache.painterFor(activeSpec.source, fallbackSources)
 
     Box(
         modifier = modifier

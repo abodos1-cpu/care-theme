@@ -2,13 +2,17 @@ package com.example.data.vehicle
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.data.advisor.warmOrRefreshAppCheckToken
 import com.example.data.preferences.VehicleColorOption
 import com.example.data.preferences.VehicleModelSpec
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.AspectRatio
+import com.google.firebase.ai.type.ImageConfig
 import com.google.firebase.ai.type.ImagePart
+import com.google.firebase.ai.type.ImageSize
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.content
@@ -16,21 +20,39 @@ import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /**
  * Firebase AI Logic (gemini-nano-banana-2.1) runtime automotive studio generator & image enhancer.
  * - Uses Firebase AI Logic + App Check exclusively (no API key required).
- * - Realistic 60s timeout per image call; fails visibly without ever returning mock drawings.
+ * - Uses 16:9 widescreen 1K studio framing so long side-profile vehicles never clip bumpers,
+ *   with automatic fallback to the zero-config baseline model if imageConfig is rejected.
+ * - Retries transient network/empty-image/App-Check-warmup errors automatically (never returns mocks).
  */
 object VehicleAiImageEnhancer {
 
     private const val TAG = "VehicleAiImageEnhancer"
     private const val IMAGE_MODEL_NAME = "gemini-nano-banana-2.1"
-    private const val PER_FRAME_TIMEOUT_MS = 60_000L
+    private const val PER_ATTEMPT_TIMEOUT_MS = 75_000L
+    private const val MAX_ATTEMPTS_PER_ANGLE = 3
 
-    private val imageModel: GenerativeModel by lazy {
+    private val widescreenImageModel: GenerativeModel by lazy {
+        val config = generationConfig {
+            responseModalities = listOf(ResponseModality.IMAGE)
+            imageConfig = ImageConfig.builder()
+                .setAspectRatio(AspectRatio.LANDSCAPE_16x9)
+                .setImageSize(ImageSize.SIZE_1K)
+                .build()
+        }
+        Firebase.ai.generativeModel(
+            modelName = IMAGE_MODEL_NAME,
+            generationConfig = config
+        )
+    }
+
+    private val baselineImageModel: GenerativeModel by lazy {
         val config = generationConfig {
             responseModalities = listOf(ResponseModality.IMAGE)
         }
@@ -49,56 +71,157 @@ object VehicleAiImageEnhancer {
         }
     }
 
+    internal fun isAppCheckError(e: Throwable): Boolean {
+        val text = buildString {
+            append(e.message.orEmpty())
+            append(' ')
+            append(e.localizedMessage.orEmpty())
+            append(' ')
+            append(e.cause?.message.orEmpty())
+        }.lowercase()
+        return text.contains("app check") ||
+            text.contains("appcheck") ||
+            text.contains("recaptcha") ||
+            text.contains("attestation")
+    }
+
+    internal fun isConfigUnsupportedError(e: Throwable): Boolean {
+        val text = (e.message.orEmpty() + " " + e.cause?.message.orEmpty()).lowercase()
+        return text.contains("image_config") ||
+            text.contains("imageconfig") ||
+            text.contains("aspect_ratio") ||
+            text.contains("aspectratio") ||
+            text.contains("unknown name") ||
+            text.contains("invalid_argument")
+    }
+
+    internal fun isRetryableError(e: Throwable): Boolean {
+        if (e is TimeoutCancellationException) return true
+        val text = buildString {
+            append(e.message.orEmpty())
+            append(' ')
+            append(e.localizedMessage.orEmpty())
+            append(' ')
+            append(e.cause?.message.orEmpty())
+        }.lowercase()
+        return text.contains("503") ||
+            text.contains("504") ||
+            text.contains("500") ||
+            text.contains("429") ||
+            text.contains("unavailable") ||
+            text.contains("overloaded") ||
+            text.contains("timeout") ||
+            text.contains("timed out") ||
+            text.contains("connection") ||
+            text.contains("network") ||
+            text.contains("reset") ||
+            text.contains("eof") ||
+            text.contains("no image") ||
+            isAppCheckError(e)
+    }
+
     suspend fun generateStudioAngle(
         model: VehicleModelSpec,
         color: VehicleColorOption,
         angle: VehicleAngleKey,
-        referenceBitmap: Bitmap? = null
+        referenceBitmap: Bitmap? = null,
+        onAttemptRetry: ((attempt: Int, maxAttempts: Int) -> Unit)? = null
     ): Bitmap = withContext(Dispatchers.IO) {
         ensureFirebaseReady()
-        val prompt = buildStudioGenerationPrompt(
-            model = model,
-            color = color,
-            angle = angle,
-            hasReference = referenceBitmap != null
-        )
-        try {
-            val bitmap = withTimeout(PER_FRAME_TIMEOUT_MS) {
-                val response = if (referenceBitmap != null) {
-                    imageModel.generateContent(
-                        content {
-                            image(referenceBitmap)
-                            text(prompt)
-                        }
-                    )
-                } else {
-                    imageModel.generateContent(prompt)
+        // Ensure App Check token is warmed before first AI call on cold start
+        warmOrRefreshAppCheckToken(forceRefresh = false)
+
+        var useBaselineModel = false
+        var lastError: Exception? = null
+
+        for (attempt in 1..MAX_ATTEMPTS_PER_ANGLE) {
+            // If a multimodal reference request failed twice, drop the reference bitmap on the final attempt
+            // and rely on strict textual vehicle/color/rim consistency so one multimodal glitch won't abort the pack.
+            val attachReference = referenceBitmap != null && !referenceBitmap.isRecycled && attempt < MAX_ATTEMPTS_PER_ANGLE
+            val prompt = buildStudioGenerationPrompt(
+                model = model,
+                color = color,
+                angle = angle,
+                hasReference = attachReference
+            )
+            val activeModel = if (useBaselineModel) baselineImageModel else widescreenImageModel
+
+            try {
+                val bitmap = withTimeout(PER_ATTEMPT_TIMEOUT_MS) {
+                    val response = if (attachReference && referenceBitmap != null) {
+                        activeModel.generateContent(
+                            content {
+                                image(referenceBitmap)
+                                text(prompt)
+                            }
+                        )
+                    } else {
+                        activeModel.generateContent(prompt)
+                    }
+                    response.candidates.firstOrNull()
+                        ?.content?.parts?.filterIsInstance<ImagePart>()
+                        ?.firstOrNull()
+                        ?.image
                 }
-                response.candidates.firstOrNull()
-                    ?.content?.parts?.filterIsInstance<ImagePart>()
-                    ?.firstOrNull()
-                    ?.image
+                if (bitmap != null && bitmap.width >= 64 && bitmap.height >= 64) {
+                    return@withContext bitmap
+                }
+                lastError = IllegalStateException("No image returned for ${angle.id} on attempt $attempt")
+                Log.w(TAG, "Empty image returned for ${model.id}/${angle.id} (attempt $attempt/$MAX_ATTEMPTS_PER_ANGLE)")
+            } catch (e: CancellationException) {
+                if (e is TimeoutCancellationException) {
+                    lastError = e
+                    Log.w(TAG, "Timeout generating ${model.id}/${angle.id} (attempt $attempt/$MAX_ATTEMPTS_PER_ANGLE)")
+                } else {
+                    throw e
+                }
+            } catch (e: QuotaExceededException) {
+                lastError = e
+                Log.w(TAG, "Quota exceeded generating ${model.id}/${angle.id} (attempt $attempt/$MAX_ATTEMPTS_PER_ANGLE)", e)
+                if (attempt == MAX_ATTEMPTS_PER_ANGLE) {
+                    throw IllegalStateException(
+                        "تم تجاوز حد استخدام خدمة توليد الصور مؤقتاً. أعد المحاولة بعد دقيقة.",
+                        e
+                    )
+                }
+            } catch (e: Exception) {
+                lastError = e
+                Log.e(TAG, "AI studio angle generation failed for ${model.id}/${angle.id} (attempt $attempt/$MAX_ATTEMPTS_PER_ANGLE)", e)
+                if (isConfigUnsupportedError(e) && !useBaselineModel) {
+                    useBaselineModel = true
+                    Log.w(TAG, "Falling back to zero-config baseline image model.")
+                }
+                if (isAppCheckError(e)) {
+                    // Force refresh App Check token before retrying
+                    warmOrRefreshAppCheckToken(forceRefresh = true)
+                }
+                if (!isRetryableError(e) && !isConfigUnsupportedError(e) && !attachReference) {
+                    break
+                }
             }
-            bitmap ?: throw IllegalStateException(
-                "لم يعيد نموذج الذكاء الاصطناعي صورة لزاوية (${angle.labelAr}). حاول مجدداً."
+
+            if (attempt < MAX_ATTEMPTS_PER_ANGLE) {
+                onAttemptRetry?.invoke(attempt + 1, MAX_ATTEMPTS_PER_ANGLE)
+                delay(1_400L * attempt)
+            }
+        }
+
+        val finalError = lastError
+        when (finalError) {
+            is TimeoutCancellationException -> throw IllegalStateException(
+                "انتهى وقت توليد زاوية (${angle.labelAr}). تحقق من سرعة الإنترنت ثم أعد المحاولة (سيُستكمل من آخر زاوية).",
+                finalError
             )
-        } catch (e: TimeoutCancellationException) {
-            throw IllegalStateException(
-                "انتهى وقت توليد زاوية (${angle.labelAr}) بعد 60 ثانية. تحقق من سرعة الإنترنت وحاول مجدداً.",
-                e
+            is QuotaExceededException -> throw IllegalStateException(
+                "تم تجاوز حد استخدام خدمة توليد الصور مؤقتاً. أعد المحاولة بعد دقيقة.",
+                finalError
             )
-        } catch (e: QuotaExceededException) {
-            throw IllegalStateException(
-                "تم تجاوز حد استخدام خدمة توليد الصور مؤقتاً. أعد المحاولة بعد قليل.",
-                e
+            null -> throw IllegalStateException(
+                "لم يعيد نموذج الذكاء الاصطناعي صورة لزاوية (${angle.labelAr}). أعد المحاولة."
             )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "AI studio angle generation failed for ${model.id}/${angle.id}", e)
-            throw IllegalStateException(
-                formatAiErrorMessage("توليد صورة (${angle.labelAr})", e),
-                e
+            else -> throw IllegalStateException(
+                formatAiErrorMessage("توليد صورة (${angle.labelAr})", finalError),
+                finalError
             )
         }
     }
@@ -108,64 +231,116 @@ object VehicleAiImageEnhancer {
         referenceAnchorBitmap: Bitmap?,
         model: VehicleModelSpec,
         color: VehicleColorOption,
-        angle: VehicleAngleKey
+        angle: VehicleAngleKey,
+        onAttemptRetry: ((attempt: Int, maxAttempts: Int) -> Unit)? = null
     ): Bitmap = withContext(Dispatchers.IO) {
         ensureFirebaseReady()
-        val prompt = buildEnhancementPrompt(
-            model = model,
-            color = color,
-            angle = angle,
-            hasReferenceAnchor = referenceAnchorBitmap != null && referenceAnchorBitmap !== sourceBitmap
-        )
-        try {
-            val bitmap = withTimeout(PER_FRAME_TIMEOUT_MS) {
-                val response = imageModel.generateContent(
-                    content {
-                        image(sourceBitmap)
-                        if (referenceAnchorBitmap != null && referenceAnchorBitmap !== sourceBitmap) {
-                            image(referenceAnchorBitmap)
+        warmOrRefreshAppCheckToken(forceRefresh = false)
+
+        var useBaselineModel = false
+        var lastError: Exception? = null
+
+        for (attempt in 1..MAX_ATTEMPTS_PER_ANGLE) {
+            val attachAnchor = referenceAnchorBitmap != null &&
+                !referenceAnchorBitmap.isRecycled &&
+                referenceAnchorBitmap !== sourceBitmap &&
+                attempt < MAX_ATTEMPTS_PER_ANGLE
+            val prompt = buildEnhancementPrompt(
+                model = model,
+                color = color,
+                angle = angle,
+                hasReferenceAnchor = attachAnchor
+            )
+            val activeModel = if (useBaselineModel) baselineImageModel else widescreenImageModel
+
+            try {
+                val bitmap = withTimeout(PER_ATTEMPT_TIMEOUT_MS) {
+                    val response = activeModel.generateContent(
+                        content {
+                            image(sourceBitmap)
+                            if (attachAnchor && referenceAnchorBitmap != null) {
+                                image(referenceAnchorBitmap)
+                            }
+                            text(prompt)
                         }
-                        text(prompt)
-                    }
-                )
-                response.candidates.firstOrNull()
-                    ?.content?.parts?.filterIsInstance<ImagePart>()
-                    ?.firstOrNull()
-                    ?.image
+                    )
+                    response.candidates.firstOrNull()
+                        ?.content?.parts?.filterIsInstance<ImagePart>()
+                        ?.firstOrNull()
+                        ?.image
+                }
+                if (bitmap != null && bitmap.width >= 64 && bitmap.height >= 64) {
+                    return@withContext bitmap
+                }
+                lastError = IllegalStateException("No enhanced image returned for ${angle.id} on attempt $attempt")
+            } catch (e: CancellationException) {
+                if (e is TimeoutCancellationException) {
+                    lastError = e
+                } else {
+                    throw e
+                }
+            } catch (e: QuotaExceededException) {
+                lastError = e
+                if (attempt == MAX_ATTEMPTS_PER_ANGLE) {
+                    throw IllegalStateException(
+                        "تم تجاوز حد استخدام خدمة تحسين الصور مؤقتاً. أعد المحاولة بعد قليل.",
+                        e
+                    )
+                }
+            } catch (e: Exception) {
+                lastError = e
+                Log.e(TAG, "AI frame enhancement failed for ${model.id}/${angle.id} (attempt $attempt)", e)
+                if (isConfigUnsupportedError(e) && !useBaselineModel) {
+                    useBaselineModel = true
+                }
+                if (isAppCheckError(e)) {
+                    warmOrRefreshAppCheckToken(forceRefresh = true)
+                }
+                if (!isRetryableError(e) && !isConfigUnsupportedError(e) && !attachAnchor) {
+                    break
+                }
             }
-            bitmap ?: throw IllegalStateException(
+
+            if (attempt < MAX_ATTEMPTS_PER_ANGLE) {
+                onAttemptRetry?.invoke(attempt + 1, MAX_ATTEMPTS_PER_ANGLE)
+                delay(1_400L * attempt)
+            }
+        }
+
+        val finalError = lastError
+        when (finalError) {
+            is TimeoutCancellationException -> throw IllegalStateException(
+                "انتهى وقت تحسين زاوية (${angle.labelAr}). أعد المحاولة مع اتصال أسرع.",
+                finalError
+            )
+            is QuotaExceededException -> throw IllegalStateException(
+                "تم تجاوز حد استخدام خدمة تحسين الصور مؤقتاً. أعد المحاولة بعد قليل.",
+                finalError
+            )
+            null -> throw IllegalStateException(
                 "لم يعيد نموذج الذكاء الاصطناعي صورة محسّنة لزاوية (${angle.labelAr})."
             )
-        } catch (e: TimeoutCancellationException) {
-            throw IllegalStateException(
-                "انتهى وقت تحسين زاوية (${angle.labelAr}) بعد 60 ثانية. أعد المحاولة مع اتصال أسرع.",
-                e
-            )
-        } catch (e: QuotaExceededException) {
-            throw IllegalStateException(
-                "تم تجاوز حد استخدام خدمة تحسين الصور مؤقتاً. أعد المحاولة بعد قليل.",
-                e
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "AI frame enhancement failed for ${model.id}/${angle.id}", e)
-            throw IllegalStateException(
-                formatAiErrorMessage("تحسين زاوية (${angle.labelAr})", e),
-                e
+            else -> throw IllegalStateException(
+                formatAiErrorMessage("تحسين زاوية (${angle.labelAr})", finalError),
+                finalError
             )
         }
     }
 
-    private fun formatAiErrorMessage(actionLabelAr: String, e: Exception): String {
+    internal fun formatAiErrorMessage(actionLabelAr: String, e: Throwable): String {
         val raw = e.localizedMessage?.trim().orEmpty()
         val lower = raw.lowercase()
+        val shortDetail = raw.take(110)
         return when {
-            lower.contains("app check") || lower.contains("appcheck") || lower.contains("recaptcha") -> {
-                "تعذر التحقق الأمني أثناء $actionLabelAr. تأكد من ضبط الوقت والتاريخ والاتصال بالإنترنت ثم أعد المحاولة."
+            isAppCheckError(e) -> {
+                val detailSuffix = if (shortDetail.isNotBlank()) " ($shortDetail)" else ""
+                "تعذر التحقق الأمني (App Check) أثناء $actionLabelAr لأن النسخة مثبّتة من خارج Google Play — فعّل رمز الجهاز بالأسفل لإصلاحه فوراً$detailSuffix"
+            }
+            lower.contains("no image") -> {
+                "لم يُعد النموذج صورة صالحة لـ $actionLabelAr. اضغط إعادة المحاولة للاستكمال."
             }
             else -> {
-                "تعذر $actionLabelAr: ${raw.ifBlank { "خطأ غير متوقع في الاتصال" }}"
+                "تعذر $actionLabelAr: ${shortDetail.ifBlank { "خطأ غير متوقع في الاتصال" }}"
             }
         }
     }
@@ -177,23 +352,23 @@ object VehicleAiImageEnhancer {
         hasReference: Boolean
     ): String {
         val backdropColor = if (color == VehicleColorOption.WHITE || color == VehicleColorOption.SILVER || color == VehicleColorOption.SAND) {
-            "completely flat solid dark studio charcoal (#10141C) background with NO floor lines, NO shadows extending to edges, NO reflections on the ground"
+            "completely flat uniform solid dark studio charcoal (#141821) background with ZERO floor lines, ZERO horizon seam, ZERO cast shadows extending to borders, ZERO reflections on the ground"
         } else {
-            "completely flat solid pure white (#FFFFFF) seamless studio background with NO floor lines, NO ground shadows, NO text, NO watermark"
+            "completely flat uniform solid pure white (#FFFFFF) seamless studio background with ZERO floor lines, ZERO horizon seam, ZERO cast ground shadows, ZERO reflections"
         }
 
         val referenceClause = if (hasReference) {
-            "CRITICAL CONSISTENCY: Use the attached vehicle image as the exact visual reference. Keep the IDENTICAL car model, IDENTICAL paint color (${color.paintNameEn}), IDENTICAL alloy wheel rim design, tire thickness, headlights, grille, chrome/black trim, and exact camera height/distance. Only rotate the camera to the requested angle."
+            "CRITICAL CONSISTENCY: Use the attached studio vehicle photograph as the exact visual reference. Keep the IDENTICAL car generation and body shape, IDENTICAL ${color.paintNameEn} paint tone, IDENTICAL alloy wheel rim design, tire profile, headlights, grille, mirrors, and camera focal length. ONLY rotate the vehicle smoothly to the requested turntable angle."
         } else {
-            "Render a factory-accurate, dealership catalog 3D studio photograph of the exact production vehicle."
+            "Render a factory-accurate, dealership showroom 3D turntable photograph of the exact production vehicle (${model.fullEnglishDescriptor})."
         }
 
         return """
-            Create a crisp, photorealistic dealership turntable photograph of a ${model.fullEnglishDescriptor} (${model.bodyStyleEn}) in ${color.paintNameEn} exterior paint.
+            Create a crisp, photorealistic widescreen automotive dealership turntable photograph of a ${model.fullEnglishDescriptor} (${model.bodyStyleEn}) in ${color.paintNameEn} exterior paint.
             CAMERA ANGLE: ${angle.studioCameraInstructionEn}
-            COMPOSITION: Center the entire vehicle horizontally with comfortable breathing margin on all sides (no cropped bumpers or tires), level horizon, eye-level slightly low automotive commercial angle (~8 degrees elevation).
-            DETAILS: Sharp factory LED headlights and taillights, crisp circular alloy rims and dark rubber tire treads, accurate panel gaps, glossy automotive studio softbox lighting, clean dark tinted windows.
-            BACKGROUND: Isolated on a $backdropColor. Do NOT include any text, logos, watermarks, license plate text, or extra objects.
+            FRAMING & ALIGNMENT: Center the ENTIRE vehicle horizontally and vertically with generous empty margin (at least 12% padding) on left, right, top, and bottom so NO bumper, mirror, or tire is cropped. Level camera horizon at ~8 degrees slight elevation.
+            VEHICLE DETAILS: Factory-accurate OEM body lines, sharp headlights and taillights, perfectly circular alloy wheels and dark rubber tires, clean tinted glass windows, glossy studio softbox highlights, blank clean license plate with no text.
+            BACKGROUND: Isolated cleanly on a $backdropColor. Do NOT include any text, badges on the background, logos, watermarks, humans, or extra props.
             $referenceClause
         """.trimIndent()
     }
@@ -205,24 +380,24 @@ object VehicleAiImageEnhancer {
         hasReferenceAnchor: Boolean
     ): String {
         val backdropColor = if (color == VehicleColorOption.WHITE || color == VehicleColorOption.SILVER || color == VehicleColorOption.SAND) {
-            "completely uniform solid dark studio charcoal (#10141C) background"
+            "completely uniform solid dark studio charcoal (#141821) background with no horizon line"
         } else {
-            "completely uniform solid pure white (#FFFFFF) background"
+            "completely uniform solid pure white (#FFFFFF) background with no horizon line"
         }
         val anchorNote = if (hasReferenceAnchor) {
-            "Match the exact alloy wheel design, paint tone, and trim styling shown in the second reference image."
+            "Match the exact alloy wheel rim design, paint tone, and trim styling shown in the second reference image."
         } else {
             ""
         }
 
         return """
-            Restore and upscale this automotive 360-degree turntable image of a ${model.fullEnglishDescriptor} in ${color.paintNameEn} (${angle.studioCameraInstructionEn}).
+            Restore, sharpen, and upscale this automotive 360-degree turntable image of a ${model.fullEnglishDescriptor} in ${color.paintNameEn} (${angle.studioCameraInstructionEn}).
             FIXES REQUIRED:
-            - Remove any visual distortion, compression artifacts, jagged cutout edges, or blurriness.
-            - Make both alloy wheel rims perfectly round, sharp, and symmetrical with clean dark rubber tires.
-            - Refine the ${color.paintNameEn} paint finish with smooth, realistic studio reflections and sharp body lines.
-            - Keep the exact camera angle, vehicle proportions, headlights, grille, and mirrors faithful to the original vehicle.
-            - Isolate the vehicle cleanly on a $backdropColor with NO text, NO watermarks, and NO clutter.
+            - Remove any visual distortion, compression artifacts, jagged cutout edges, halo fringes, or blurriness.
+            - Make alloy wheel rims perfectly circular, sharp, and symmetrical with clean dark rubber tires.
+            - Refine the ${color.paintNameEn} paint finish with smooth realistic studio softbox reflections and crisp body panel lines.
+            - Keep the exact camera angle, proportions, bumpers, headlights, grille, and mirrors faithful to the original vehicle without cropping any edge.
+            - Isolate the vehicle cleanly on a $backdropColor with ZERO text, ZERO watermarks, and ZERO ground clutter.
             $anchorNote
         """.trimIndent()
     }
