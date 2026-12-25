@@ -97,7 +97,7 @@ object VehicleAiImageEnhancer {
         } catch (e: Exception) {
             Log.e(TAG, "AI studio angle generation failed for ${model.id}/${angle.id}", e)
             throw IllegalStateException(
-                "تعذر توليد صورة (${angle.labelAr}): ${e.localizedMessage ?: "خطأ غير متوقع"}",
+                formatAiErrorMessage("توليد صورة (${angle.labelAr})", e),
                 e
             )
         }
@@ -151,9 +151,22 @@ object VehicleAiImageEnhancer {
         } catch (e: Exception) {
             Log.e(TAG, "AI frame enhancement failed for ${model.id}/${angle.id}", e)
             throw IllegalStateException(
-                "تعذر تحسين زاوية (${angle.labelAr}): ${e.localizedMessage ?: "خطأ في الاتصال"}",
+                formatAiErrorMessage("تحسين زاوية (${angle.labelAr})", e),
                 e
             )
+        }
+    }
+
+    private fun formatAiErrorMessage(actionLabelAr: String, e: Exception): String {
+        val raw = e.localizedMessage?.trim().orEmpty()
+        val lower = raw.lowercase()
+        return when {
+            lower.contains("app check") || lower.contains("appcheck") || lower.contains("recaptcha") -> {
+                "تعذر التحقق الأمني أثناء $actionLabelAr. تأكد من ضبط الوقت والتاريخ والاتصال بالإنترنت ثم أعد المحاولة."
+            }
+            else -> {
+                "تعذر $actionLabelAr: ${raw.ifBlank { "خطأ غير متوقع في الاتصال" }}"
+            }
         }
     }
 

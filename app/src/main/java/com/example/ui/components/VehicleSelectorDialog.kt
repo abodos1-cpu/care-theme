@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -469,6 +471,7 @@ fun VehicleSelectorDialog(
                                 autoSpinPreview = autoSpinPreview,
                                 accentColor = accent.primary,
                                 isCompactHeight = isCompactHeight,
+                                fillAvailableHeight = isWideDialog,
                                 onYawSelect = { yaw ->
                                     autoSpinPreview = false
                                     previewYawDeg = yaw
@@ -638,7 +641,7 @@ fun VehicleSelectorDialog(
                                 previewPanel(
                                     Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = 240.dp)
+                                        .wrapContentHeight()
                                 )
                                 if (activeTab == SelectorTabMode.VIN_STUDIO) {
                                     VinAuto360StudioPanel(
@@ -759,12 +762,19 @@ fun VehicleSelectorDialog(
                                 onClick = onDismiss,
                                 border = BorderStroke(1.dp, CockpitOutline),
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                 modifier = Modifier
-                                    .weight(0.55f)
+                                    .widthIn(min = 84.dp)
                                     .heightIn(min = 48.dp)
                                     .testTag("cancel_vehicle_selection_button")
                             ) {
-                                Text("إغلاق", color = TextSecondary, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "إغلاق",
+                                    color = TextSecondary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                             Button(
                                 onClick = {
@@ -793,8 +803,9 @@ fun VehicleSelectorDialog(
                                     contentColor = ObsidianBlack
                                 ),
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                                 modifier = Modifier
-                                    .weight(1.65f)
+                                    .weight(1f)
                                     .heightIn(min = 48.dp)
                                     .testTag("confirm_vehicle_selection_button")
                             ) {
@@ -807,7 +818,7 @@ fun VehicleSelectorDialog(
                                 Text(
                                     text = when {
                                         isWorkingOnSelected -> "جاري توليد وتنقية مجسم 360°..."
-                                        isOfflineReady -> "حفظ واعتماد $previewDisplayName على الشاشة ✓"
+                                        isOfflineReady -> "حفظ واعتماد $previewDisplayName ✓"
                                         else -> "توليد وتنقية مجسم 360° للمعاينة ✨"
                                     },
                                     fontWeight = FontWeight.ExtraBold,
@@ -878,6 +889,7 @@ private fun Vehicle360PreviewAndPipelineStage(
     autoSpinPreview: Boolean,
     accentColor: Color,
     isCompactHeight: Boolean,
+    fillAvailableHeight: Boolean,
     onYawSelect: (Float) -> Unit,
     onToggleAutoSpin: () -> Unit,
     onGenerateNow: () -> Unit,
@@ -902,7 +914,22 @@ private fun Vehicle360PreviewAndPipelineStage(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Main 360° Preview Stage Box (takes all available vertical space cleanly!)
+        val stageSurfaceModifier = when {
+            fillAvailableHeight -> Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = true)
+                .heightIn(min = if (isCompactHeight) 160.dp else 210.dp)
+            isOfflineReady && !isWorkingOnThis -> Modifier
+                .fillMaxWidth()
+                .height(236.dp)
+            else -> Modifier
+                .fillMaxWidth()
+                .heightIn(min = 196.dp)
+                .wrapContentHeight()
+        }
+        val useBoundedBoxHeight = fillAvailableHeight || (isOfflineReady && !isWorkingOnThis)
+
+        // Main 360° Preview Stage Box (expands cleanly without clipping CTA text on portrait phones)
         Surface(
             color = ObsidianBlack.copy(alpha = 0.85f),
             shape = RoundedCornerShape(16.dp),
@@ -914,14 +941,10 @@ private fun Vehicle360PreviewAndPipelineStage(
                     else -> accentColor.copy(alpha = 0.4f)
                 }
             ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = true)
-                .heightIn(min = if (isCompactHeight) 160.dp else 210.dp)
+            modifier = stageSurfaceModifier
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = (if (useBoundedBoxHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth().wrapContentHeight())
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
@@ -929,7 +952,8 @@ private fun Vehicle360PreviewAndPipelineStage(
                                 ObsidianBlack
                             )
                         )
-                    )
+                    ),
+                contentAlignment = Alignment.Center
             ) {
                 when {
                     isWorkingOnThis -> {
@@ -942,7 +966,7 @@ private fun Vehicle360PreviewAndPipelineStage(
                         val pct = (working.progress * 100f).roundToInt().coerceIn(0, 100)
                         Column(
                             modifier = Modifier
-                                .fillMaxSize()
+                                .fillMaxWidth()
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -1109,8 +1133,8 @@ private fun Vehicle360PreviewAndPipelineStage(
                         // Honest Studio Blueprint Placeholder (NEVER shows a wrong Haval/Prado photo for Yaris!)
                         Column(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(14.dp),
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 16.dp),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -1139,7 +1163,7 @@ private fun Vehicle360PreviewAndPipelineStage(
                                 color = TextSecondary,
                                 textAlign = TextAlign.Center
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
                             Button(
                                 onClick = onGenerateNow,
                                 colors = ButtonDefaults.buttonColors(
@@ -1147,6 +1171,7 @@ private fun Vehicle360PreviewAndPipelineStage(
                                     contentColor = ObsidianBlack
                                 ),
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("download_vehicle_360_pack_button")
@@ -1154,12 +1179,17 @@ private fun Vehicle360PreviewAndPipelineStage(
                                 Icon(
                                     imageVector = Icons.Rounded.AutoAwesome,
                                     contentDescription = null,
+                                    tint = ObsidianBlack,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "توليد وتنقية 360° الآن ✨",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold)
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = ObsidianBlack,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

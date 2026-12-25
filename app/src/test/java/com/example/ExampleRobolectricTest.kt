@@ -214,4 +214,76 @@ class ExampleRobolectricTest {
         val hugeJson = "{" + " ".repeat(com.example.data.hazard.RoadHazardShareCodec.MAX_IMPORT_JSON_CHARS + 16) + "}"
         assertTrue(com.example.data.hazard.RoadHazardShareCodec.parseImportPackJson(hugeJson).isFailure)
     }
+
+    @Test
+    fun appCheckProviderSelectionUsesRecaptchaOnRealDebugDevicesAndDebugTokenInEmulator() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val siteKey = context.getString(R.string.recaptcha_site_key)
+        assertTrue(siteKey.isNotBlank())
+
+        // 1. Streaming emulator launches with FIREBASE_APPCHECK_DEBUG_TOKEN extra
+        assertEquals(
+            com.example.data.advisor.AppCheckProviderChoice.DEBUG_WITH_INTENT_TOKEN,
+            com.example.data.advisor.resolveAppCheckProviderChoice(
+                isDebugBuild = true,
+                intentDebugToken = "00000000-0000-0000-0000-000000000001",
+                hasCachedIntentDebugToken = false,
+                recaptchaSiteKey = siteKey
+            )
+        )
+
+        // 2. Subsequent relaunch inside emulator after registered token was persisted
+        assertEquals(
+            com.example.data.advisor.AppCheckProviderChoice.DEBUG_CACHED_INTENT_TOKEN,
+            com.example.data.advisor.resolveAppCheckProviderChoice(
+                isDebugBuild = true,
+                intentDebugToken = null,
+                hasCachedIntentDebugToken = true,
+                recaptchaSiteKey = siteKey
+            )
+        )
+
+        // 3. Real user phone / car head-unit running GitHub Debug APK (NO debug token extra)
+        assertEquals(
+            com.example.data.advisor.AppCheckProviderChoice.RECAPTCHA_ENTERPRISE,
+            com.example.data.advisor.resolveAppCheckProviderChoice(
+                isDebugBuild = true,
+                intentDebugToken = null,
+                hasCachedIntentDebugToken = false,
+                recaptchaSiteKey = siteKey
+            )
+        )
+
+        // 4. Release APK always uses reCAPTCHA Enterprise
+        assertEquals(
+            com.example.data.advisor.AppCheckProviderChoice.RECAPTCHA_ENTERPRISE,
+            com.example.data.advisor.resolveAppCheckProviderChoice(
+                isDebugBuild = false,
+                intentDebugToken = "ignored-in-release",
+                hasCachedIntentDebugToken = true,
+                recaptchaSiteKey = siteKey
+            )
+        )
+
+        // 5. Fallback if site key missing in debug vs release
+        assertEquals(
+            com.example.data.advisor.AppCheckProviderChoice.DEBUG_FALLBACK,
+            com.example.data.advisor.resolveAppCheckProviderChoice(
+                isDebugBuild = true,
+                intentDebugToken = null,
+                hasCachedIntentDebugToken = false,
+                recaptchaSiteKey = ""
+            )
+        )
+        assertEquals(
+            com.example.data.advisor.AppCheckProviderChoice.NONE,
+            com.example.data.advisor.resolveAppCheckProviderChoice(
+                isDebugBuild = false,
+                intentDebugToken = null,
+                hasCachedIntentDebugToken = false,
+                recaptchaSiteKey = ""
+            )
+        )
+    }
 }
+
