@@ -6,11 +6,14 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
+import android.view.Display
+import android.view.Surface
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -164,11 +167,8 @@ class VehicleTelemetryManager(
             when (event.sensor.type) {
                 Sensor.TYPE_ROTATION_VECTOR -> {
                     val rotationMatrix = FloatArray(9)
-                    val orientation = FloatArray(3)
                     SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-                    SensorManager.getOrientation(rotationMatrix, orientation)
-                    val deg = Math.toDegrees(orientation[0].toDouble()).toFloat()
-                    rawAzimuthDeg = ((deg % 360f) + 360f) % 360f
+                    rawAzimuthDeg = computeRemappedAzimuthDegrees(rotationMatrix)
                 }
 
                 Sensor.TYPE_ACCELEROMETER -> {
@@ -215,8 +215,31 @@ class VehicleTelemetryManager(
         val r = FloatArray(9)
         val i = FloatArray(9)
         if (!SensorManager.getRotationMatrix(r, i, gravity, geomagnetic)) return null
+        return computeRemappedAzimuthDegrees(r)
+    }
+
+    private fun computeRemappedAzimuthDegrees(rotationMatrix: FloatArray): Float {
+        val rotation = runCatching {
+            context.getSystemService(DisplayManager::class.java)
+                ?.getDisplay(Display.DEFAULT_DISPLAY)
+                ?.rotation
+        }.getOrNull() ?: Surface.ROTATION_0
+        val remapped = FloatArray(9)
+        val (axisX, axisY) = when (rotation) {
+            Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
+            Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
+            Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
+            else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
+        }
+        val activeMatrix = if (rotation != Surface.ROTATION_0 &&
+            SensorManager.remapCoordinateSystem(rotationMatrix, axisX, axisY, remapped)
+        ) {
+            remapped
+        } else {
+            rotationMatrix
+        }
         val orientation = FloatArray(3)
-        SensorManager.getOrientation(r, orientation)
+        SensorManager.getOrientation(activeMatrix, orientation)
         val deg = Math.toDegrees(orientation[0].toDouble()).toFloat()
         return ((deg % 360f) + 360f) % 360f
     }

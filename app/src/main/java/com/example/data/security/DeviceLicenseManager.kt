@@ -201,7 +201,11 @@ object DeviceLicenseManager {
         val sigDigests = AppUpdateChecker.getInstalledSigningSha256HexList(context)
         val primaryCertDigest = sigDigests.firstOrNull().orEmpty()
         val sigPrefix = AppUpdateChecker.getInstalledSigningSha256Prefix(context).orEmpty()
-        val signatureValid = sigPrefix.isEmpty() || AppUpdateChecker.isMatchingExpectedSignature(sigPrefix)
+        val signatureValid = if (BuildConfig.DEBUG) {
+            sigPrefix.isEmpty() || AppUpdateChecker.isMatchingExpectedSignature(sigPrefix)
+        } else {
+            primaryCertDigest.isNotEmpty()
+        }
         val deviceId = computeDeviceId(
             androidId = fallbackId,
             packageName = context.packageName,

@@ -134,128 +134,142 @@ fun GoogleLiveWebMap(
     }
 
     val webView = remember(context) {
-        WebView(context).apply {
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            setBackgroundColor(android.graphics.Color.parseColor("#0E1522"))
-            isHorizontalScrollBarEnabled = false
-            isVerticalScrollBarEnabled = false
-            overScrollMode = WebView.OVER_SCROLL_NEVER
+        runCatching {
+            WebView(context).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                setBackgroundColor(android.graphics.Color.parseColor("#0E1522"))
+                isHorizontalScrollBarEnabled = false
+                isVerticalScrollBarEnabled = false
+                overScrollMode = WebView.OVER_SCROLL_NEVER
 
-            val targetWebView = this
-            CookieManager.getInstance().apply {
-                setAcceptCookie(false)
-                setAcceptThirdPartyCookies(targetWebView, false)
-            }
-
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = false
-                loadsImagesAutomatically = true
-                blockNetworkImage = false
-                allowFileAccess = false
-                allowContentAccess = false
-                @Suppress("DEPRECATION")
-                allowFileAccessFromFileURLs = false
-                @Suppress("DEPRECATION")
-                allowUniversalAccessFromFileURLs = false
-                setGeolocationEnabled(false)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    safeBrowsingEnabled = true
-                }
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                cacheMode = WebSettings.LOAD_DEFAULT
-                builtInZoomControls = false
-                displayZoomControls = false
-                setSupportZoom(false)
-                // Remove WebView "; wv" marker so map tile endpoints treat it as standard Android Chrome
-                userAgentString = userAgentString
-                    .replace("; wv", "")
-                    .replace("Version/4.0 ", "")
-            }
-
-            addJavascriptInterface(
-                LiveMapJsBridge(
-                    onDispatch = { action -> post(action) },
-                    onZoomChanged = { newZoom -> latestOnZoomChanged(newZoom) },
-                    onTilePipelineFailed = { latestOnTileFallback() }
-                ),
-                "AndroidMapBridge"
-            )
-
-            setOnTouchListener { v, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                        v.parent?.requestDisallowInterceptTouchEvent(true)
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                val targetWebView = this
+                runCatching {
+                    CookieManager.getInstance().apply {
+                        setAcceptCookie(false)
+                        setAcceptThirdPartyCookies(targetWebView, false)
                     }
                 }
-                false
-            }
 
-            webChromeClient = object : WebChromeClient() {
-                override fun onGeolocationPermissionsShowPrompt(
-                    origin: String?,
-                    callback: GeolocationPermissions.Callback?
-                ) {
-                    // GPS coordinates are pushed natively via window.updateVehicle; deny WebView geolocation prompts
-                    callback?.invoke(origin, false, false)
-                }
-            }
-
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(
-                    view: WebView?,
-                    request: WebResourceRequest?
-                ): Boolean {
-                    return !isAllowedWebMapNavigation(request?.url)
-                }
-
-                override fun shouldInterceptRequest(
-                    view: WebView?,
-                    request: WebResourceRequest?
-                ): WebResourceResponse? {
-                    val uri = request?.url
-                    if (!isAllowedWebMapTileUrl(uri)) {
-                        return WebResourceResponse(
-                            "text/plain",
-                            "UTF-8",
-                            403,
-                            "Forbidden",
-                            emptyMap(),
-                            ByteArrayInputStream(ByteArray(0))
-                        )
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = false
+                    loadsImagesAutomatically = true
+                    blockNetworkImage = false
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    @Suppress("DEPRECATION")
+                    allowFileAccessFromFileURLs = false
+                    @Suppress("DEPRECATION")
+                    allowUniversalAccessFromFileURLs = false
+                    setGeolocationEnabled(false)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        safeBrowsingEnabled = true
                     }
-                    return super.shouldInterceptRequest(view, request)
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    cacheMode = WebSettings.LOAD_DEFAULT
+                    builtInZoomControls = false
+                    displayZoomControls = false
+                    setSupportZoom(false)
+                    // Remove WebView "; wv" marker so map tile endpoints treat it as standard Android Chrome
+                    userAgentString = userAgentString
+                        .replace("; wv", "")
+                        .replace("Version/4.0 ", "")
                 }
 
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    isPageReady = true
+                addJavascriptInterface(
+                    LiveMapJsBridge(
+                        onDispatch = { action -> post(action) },
+                        onZoomChanged = { newZoom -> latestOnZoomChanged(newZoom) },
+                        onTilePipelineFailed = { latestOnTileFallback() }
+                    ),
+                    "AndroidMapBridge"
+                )
+
+                setOnTouchListener { v, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            v.parent?.requestDisallowInterceptTouchEvent(false)
+                        }
+                    }
+                    false
                 }
 
-                override fun onReceivedError(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                    error: WebResourceError?
-                ) {
-                    if (request?.isForMainFrame == true) {
-                        latestOnTileFallback()
+                webChromeClient = object : WebChromeClient() {
+                    override fun onGeolocationPermissionsShowPrompt(
+                        origin: String?,
+                        callback: GeolocationPermissions.Callback?
+                    ) {
+                        // GPS coordinates are pushed natively via window.updateVehicle; deny WebView geolocation prompts
+                        callback?.invoke(origin, false, false)
                     }
                 }
-            }
 
-            loadDataWithBaseURL(
-                "https://localhost/",
-                initialHtml,
-                "text/html",
-                "UTF-8",
-                null
-            )
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): Boolean {
+                        return !isAllowedWebMapNavigation(request?.url)
+                    }
+
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): WebResourceResponse? {
+                        val uri = request?.url
+                        if (!isAllowedWebMapTileUrl(uri)) {
+                            return WebResourceResponse(
+                                "text/plain",
+                                "UTF-8",
+                                403,
+                                "Forbidden",
+                                emptyMap(),
+                                ByteArrayInputStream(ByteArray(0))
+                            )
+                        }
+                        return super.shouldInterceptRequest(view, request)
+                    }
+
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        isPageReady = true
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        error: WebResourceError?
+                    ) {
+                        if (request?.isForMainFrame == true) {
+                            latestOnTileFallback()
+                        }
+                    }
+                }
+
+                loadDataWithBaseURL(
+                    "https://localhost/",
+                    initialHtml,
+                    "text/html",
+                    "UTF-8",
+                    null
+                )
+            }
+        }.getOrNull()
+    }
+
+    if (webView == null) {
+        LaunchedEffect(Unit) {
+            latestOnTileFallback()
         }
+        androidx.compose.foundation.layout.Box(
+            modifier = modifier
+        )
+        return
     }
 
     val lastSentPose = remember { doubleArrayOf(Double.NaN, Double.NaN, Double.NaN, Double.NaN) }
@@ -338,9 +352,9 @@ fun GoogleLiveWebMap(
                 }
             )
         }
-        val payload = arr.toString()
+        val quotedPayload = encodeSafeJsJsonArgument(arr.toString())
         webView.evaluateJavascript(
-            "if(window.setRoadHazards){window.setRoadHazards($payload);}",
+            "if(window.setRoadHazardsJson){window.setRoadHazardsJson($quotedPayload);}",
             null
         )
     }
@@ -363,6 +377,12 @@ fun GoogleLiveWebMap(
     )
 }
 
+internal fun encodeSafeJsJsonArgument(rawJson: String): String =
+    JSONObject.quote(rawJson)
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+        .replace("</", "<\\/")
+
 internal fun buildLiveGoogleTileMapHtml(
     initialLat: Double,
     initialLon: Double,
@@ -379,6 +399,7 @@ internal fun buildLiveGoogleTileMapHtml(
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https://mt0.google.com https://mt1.google.com https://mt2.google.com https://mt3.google.com https://a.basemaps.cartocdn.com https://b.basemaps.cartocdn.com https://c.basemaps.cartocdn.com https://d.basemaps.cartocdn.com https://server.arcgisonline.com https://tile.openstreetmap.org data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none';">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -733,6 +754,15 @@ internal fun buildLiveGoogleTileMapHtml(
     });
     hazardNodes.clear();
     render();
+  };
+
+  window.setRoadHazardsJson = function(rawJson) {
+    try {
+      var parsed = JSON.parse(rawJson);
+      window.setRoadHazards(parsed);
+    } catch (e) {
+      window.setRoadHazards([]);
+    }
   };
 
   window.retryMapTiles = function() {

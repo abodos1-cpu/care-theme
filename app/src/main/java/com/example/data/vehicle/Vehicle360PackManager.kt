@@ -156,9 +156,46 @@ object Vehicle360PackManager {
         "storage.googleapis.com"
     )
 
+    private const val MAX_SAFE_REDIRECTS = 4
+
+    private val validatedRedirectInterceptor = okhttp3.Interceptor { chain ->
+        var currentRequest = chain.request()
+        if (!isAllowedImageUrl(currentRequest.url.toString())) {
+            throw java.io.IOException("Blocked vehicle asset request to untrusted host")
+        }
+        var response = chain.proceed(currentRequest)
+        var redirectCount = 0
+        while (response.isRedirect) {
+            if (redirectCount >= MAX_SAFE_REDIRECTS) {
+                response.close()
+                throw java.io.IOException("Too many redirects while downloading vehicle asset")
+            }
+            val location = response.header("Location")
+            if (location.isNullOrBlank()) {
+                return@Interceptor response
+            }
+            val nextUrl = currentRequest.url.resolve(location)
+            if (nextUrl == null || !isAllowedImageUrl(nextUrl.toString())) {
+                response.close()
+                throw java.io.IOException("Blocked vehicle asset redirect to untrusted destination")
+            }
+            response.close()
+            currentRequest = currentRequest.newBuilder()
+                .url(nextUrl)
+                .removeHeader("Authorization")
+                .build()
+            response = chain.proceed(currentRequest)
+            redirectCount++
+        }
+        response
+    }
+
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .addInterceptor(validatedRedirectInterceptor)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .build()
@@ -611,8 +648,8 @@ object Vehicle360PackManager {
                     if (!resp.isSuccessful) return@runCatching false
                     val body = resp.body ?: return@runCatching false
                     if (body.contentLength() > MAX_IMAGE_BYTES) return@runCatching false
-                    val bytes = body.bytes()
-                    if (bytes.size > MAX_IMAGE_BYTES) return@runCatching false
+                    val bytes = readBoundedBytes(body.byteStream(), MAX_IMAGE_BYTES)
+                        ?: return@runCatching false
                     val rawBmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                         ?: return@runCatching false
                     val normalized = VehicleFrameProcessor.normalizeStudioFrame(
@@ -635,5 +672,19 @@ object Vehicle360PackManager {
             if (!ok) return false
         }
         return true
+    }
+
+    internal fun readBoundedBytes(input: java.io.InputStream, maxBytes: Long): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) return null
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
     }
 }

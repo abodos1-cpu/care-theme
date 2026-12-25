@@ -144,11 +144,14 @@ object AppUpdateChecker {
 
     private const val MIN_VALID_APK_BYTES = 1_000_000L
     internal const val MAX_VALID_APK_BYTES = 150L * 1024L * 1024L
+    private const val MAX_RELEASE_JSON_BYTES = 512L * 1024L
     private val VALID_RELEASE_TAG_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
+            .followRedirects(false)
+            .followSslRedirects(false)
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .build()
@@ -207,10 +210,14 @@ object AppUpdateChecker {
         response
     }
 
+    private val apiClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .addInterceptor(validatedRedirectInterceptor)
+            .build()
+    }
+
     private val downloadClient: OkHttpClient by lazy {
         client.newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
             .addInterceptor(validatedRedirectInterceptor)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(90, TimeUnit.SECONDS)
@@ -234,7 +241,7 @@ object AppUpdateChecker {
             }
             val request = requestBuilder.build()
 
-            client.newCall(request).execute().use { response ->
+            apiClient.newCall(request).execute().use { response ->
                 if (response.code == 404) {
                     return@withContext UpdateCheckState.NoReleasesYet(RELEASES_PAGE_URL)
                 }
@@ -247,7 +254,11 @@ object AppUpdateChecker {
                         "تعذر الاتصال بـ GitHub حالياً (رمز ${response.code}). تأكد من اتصال الإنترنت."
                     )
                 }
-                val rawBody = response.body?.string().orEmpty()
+                val contentLength = response.body?.contentLength() ?: -1L
+                if (contentLength > MAX_RELEASE_JSON_BYTES) {
+                    return@withContext UpdateCheckState.Error("استجابة غير صالحة من خادم التحديثات.")
+                }
+                val rawBody = response.peekBody(MAX_RELEASE_JSON_BYTES).string()
                 if (rawBody.isBlank()) {
                     return@withContext UpdateCheckState.Error("استجابة فارغة من خادم التحديثات.")
                 }

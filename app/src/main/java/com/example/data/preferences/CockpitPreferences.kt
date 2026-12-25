@@ -571,9 +571,6 @@ data class CockpitSettings(
 )
 
 class CockpitPreferencesRepository(private val context: Context) {
-    init {
-        CustomVehicleRegistry.loadFromDisk(context)
-    }
 
     private suspend inline fun updatePrefs(crossinline block: (MutablePreferences) -> Unit) {
         withContext(NonCancellable + Dispatchers.IO) {

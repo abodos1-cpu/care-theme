@@ -36,7 +36,7 @@ fun configureAppCheck(context: Context, intent: Intent?) = synchronized(appCheck
 
             if (!debugToken.isNullOrEmpty()) {
                 val persistenceKey = FirebaseApp.getInstance().persistenceKey
-                val prefs = context.getSharedPreferences(
+                val prefs = appContext.getSharedPreferences(
                     "$DEBUG_STORE_PREFIX$persistenceKey",
                     Context.MODE_PRIVATE
                 )
@@ -59,7 +59,7 @@ fun configureAppCheck(context: Context, intent: Intent?) = synchronized(appCheck
                 Log.d(TAG, "DebugAppCheckProviderFactory installed.")
             }
         } else if (!appCheckInstalled) {
-            val siteKey = runCatching { context.getString(R.string.recaptcha_site_key) }.getOrNull()?.trim().orEmpty()
+            val siteKey = runCatching { appContext.getString(R.string.recaptcha_site_key) }.getOrNull()?.trim().orEmpty()
             if (siteKey.isNotBlank()) {
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     RecaptchaAppCheckProviderFactory.getInstance(siteKey)

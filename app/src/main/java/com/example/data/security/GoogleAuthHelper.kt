@@ -51,9 +51,12 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     awaitClose { removeAuthStateListener(listener) }
 }
 
+fun createCredentialManagerOrNull(context: Context): CredentialManager? =
+    runCatching { CredentialManager.create(context) }.getOrNull()
+
 fun attemptAutoSignIn(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
@@ -61,6 +64,10 @@ fun attemptAutoSignIn(
     val existingUser = runCatching { Firebase.auth.currentUser }.getOrNull()
     if (existingUser != null) {
         onAuthSuccess()
+        return
+    }
+    if (credentialManager == null) {
+        onUnauthenticated()
         return
     }
     val activity = context.findActivity() ?: run {
@@ -91,7 +98,7 @@ fun attemptAutoSignIn(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             onUnauthenticated()
         }
     }
@@ -99,7 +106,7 @@ fun attemptAutoSignIn(
 
 fun onGoogleSignInClicked(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
@@ -107,6 +114,10 @@ fun onGoogleSignInClicked(
 ) {
     val activity = context.findActivity() ?: run {
         onAuthError("تعذر فتح نافذة تسجيل الدخول بدون سياق الشاشة النشطة.")
+        return
+    }
+    if (credentialManager == null) {
+        onAuthError("خدمات تسجيل الدخول بحساب Google غير متوفرة على هذه الشاشة.")
         return
     }
     val clientId = resolveDefaultWebClientId(context) ?: run {
@@ -132,7 +143,7 @@ fun onGoogleSignInClicked(
             onAuthCancelled()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e(AUTH_TAG, "Google Sign-In failed", e)
             onAuthError(e.localizedMessage ?: "تعذر تسجيل الدخول بحساب Google. تأكد من الاتصال بالإنترنت وخدمات Google.")
         }
@@ -140,7 +151,7 @@ fun onGoogleSignInClicked(
 }
 
 fun signOutGoogle(
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     scope: CoroutineScope,
     onBeforeSignOut: suspend () -> Unit = {},
     onSignOutComplete: () -> Unit = {}
@@ -149,8 +160,9 @@ fun signOutGoogle(
         withContext(NonCancellable) {
             try {
                 onBeforeSignOut()
-                credentialManager.clearCredentialState(ClearCredentialStateRequest())
-            } catch (e: Exception) {
+                credentialManager?.clearCredentialState(ClearCredentialStateRequest())
+            } catch (e: Throwable) {
+                if (e is CancellationException) throw e
                 Log.w(AUTH_TAG, "Failed to clear credential state: ${e.message}")
             } finally {
                 runCatching { Firebase.auth.signOut() }

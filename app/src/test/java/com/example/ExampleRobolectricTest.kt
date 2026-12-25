@@ -141,4 +141,77 @@ class ExampleRobolectricTest {
         }
         assertFalse(AppUpdateInstaller.isSafePackageInstallerPromptIntent(context, unsafePrompt))
     }
+
+    @Test
+    fun mainActivityLaunchesCleanlyWithoutCrashing() {
+        val launchIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            putExtra("FIREBASE_APPCHECK_DEBUG_TOKEN", "00000000-0000-0000-0000-000000000001")
+        }
+        val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java, launchIntent)
+        val activity = controller.create().start().resume().get()
+        assertFalse(activity.isFinishing)
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun securityHardeningPoCGuardsWorkForAssetsWebMapAndHazardImports() {
+        // 1. Vehicle 360 asset allowlist blocks untrusted/cleartext/credential URLs
+        assertTrue(
+            com.example.data.vehicle.Vehicle360PackManager.isAllowedImageUrl(
+                "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars_catalog.json"
+            )
+        )
+        assertFalse(
+            com.example.data.vehicle.Vehicle360PackManager.isAllowedImageUrl(
+                "http://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars_catalog.json"
+            )
+        )
+        assertFalse(
+            com.example.data.vehicle.Vehicle360PackManager.isAllowedImageUrl(
+                "https://evil.example.com/spoof.webp"
+            )
+        )
+        assertFalse(
+            com.example.data.vehicle.Vehicle360PackManager.isAllowedImageUrl(
+                "https://user:pass@raw.githubusercontent.com/abodos1-cpu/care-theme/main/a.webp"
+            )
+        )
+
+        // 2. Bounded stream reader aborts oversized chunked payloads cleanly
+        val smallPayload = ByteArray(1024) { 0x42 }
+        val readOk = com.example.data.vehicle.Vehicle360PackManager.readBoundedBytes(
+            java.io.ByteArrayInputStream(smallPayload),
+            2048L
+        )
+        assertEquals(1024, readOk?.size)
+        val oversizedPayload = ByteArray(4096) { 0x42 }
+        val readBlocked = com.example.data.vehicle.Vehicle360PackManager.readBoundedBytes(
+            java.io.ByteArrayInputStream(oversizedPayload),
+            2048L
+        )
+        assertEquals(null, readBlocked)
+
+        // 3. WebView JS argument quoting neutralizes script tags & Unicode separators + CSP header present
+        val tricky = "[{\"label\":\"</script>\u2028\u2029alert(1)\"}]"
+        val encoded = com.example.ui.components.encodeSafeJsJsonArgument(tricky)
+        assertFalse(encoded.contains("</script>"))
+        assertFalse(encoded.contains("\u2028"))
+        assertFalse(encoded.contains("\u2029"))
+        assertTrue(encoded.startsWith("\"") && encoded.endsWith("\""))
+
+        val html = com.example.ui.components.buildLiveGoogleTileMapHtml(
+            initialLat = 24.7136,
+            initialLon = 46.6753,
+            initialBearing = 0f,
+            initialZoom = 15,
+            initialStyle = com.example.ui.components.LiveMapStyleMode.NIGHT_TRAFFIC
+        )
+        assertTrue(html.contains("Content-Security-Policy"))
+        assertTrue(html.contains("window.setRoadHazardsJson"))
+
+        // 4. Road hazard import rejects oversized JSON payloads cleanly
+        val hugeJson = "{" + " ".repeat(com.example.data.hazard.RoadHazardShareCodec.MAX_IMPORT_JSON_CHARS + 16) + "}"
+        assertTrue(com.example.data.hazard.RoadHazardShareCodec.parseImportPackJson(hugeJson).isFailure)
+    }
 }

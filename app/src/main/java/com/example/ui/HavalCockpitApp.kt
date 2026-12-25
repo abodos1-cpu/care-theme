@@ -80,6 +80,7 @@ import com.example.data.security.CloudGateUiState
 import com.example.data.security.CloudLicenseRepository
 import com.example.data.security.CloudUiState
 import com.example.data.security.authStateFlow
+import com.example.data.security.createCredentialManagerOrNull
 import com.example.data.security.signOutGoogle
 import com.example.data.weather.WeatherUiState
 import com.example.ui.components.BottomCarbonDock
@@ -498,7 +499,8 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                             preferredUrl = null,
                             checkFirstIfNeeded = true
                         )
-                    }
+                    },
+                    unconfiguredMessageAr = runtime.reasonAr
                 )
             } else {
             val readyRuntime = runtime as? CloudAuthRuntimeState.Ready
@@ -520,7 +522,7 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
             } else {
                 val uid = activeUser?.uid
                 key(uid ?: "local_bound") {
-                    val credentialManagerLazy = remember(context) { lazy { CredentialManager.create(context) } }
+                    val credentialManagerLazy = remember(context) { lazy { createCredentialManagerOrNull(context) } }
                     val authScope = rememberCoroutineScope()
                     val cloudViewModel: CloudLicenseViewModel? = if (readyRuntime != null && activeUser != null && uid != null) {
                         viewModel(

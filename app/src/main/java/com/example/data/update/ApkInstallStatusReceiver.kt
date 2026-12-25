@@ -9,13 +9,18 @@ import kotlinx.coroutines.flow.asSharedFlow
 
 object ApkInstallStatusBus {
     private val _events = MutableSharedFlow<Intent>(
-        replay = 0,
+        replay = 1,
         extraBufferCapacity = 16
     )
     val events: SharedFlow<Intent> = _events.asSharedFlow()
 
     fun emit(intent: Intent) {
         _events.tryEmit(Intent(intent))
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun clearReplayCache() {
+        _events.resetReplayCache()
     }
 }
 

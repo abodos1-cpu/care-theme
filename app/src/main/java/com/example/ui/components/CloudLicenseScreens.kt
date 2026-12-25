@@ -80,6 +80,7 @@ import com.example.data.security.CloudUiState
 import com.example.data.security.OFFLINE_GRACE_DAYS
 import com.example.data.security.TRANSFER_COOLDOWN_DAYS
 import com.example.data.security.attemptAutoSignIn
+import com.example.data.security.createCredentialManagerOrNull
 import com.example.data.security.onGoogleSignInClicked
 import com.example.data.update.ApkInstallUiState
 import com.example.data.update.UpdateCheckState
@@ -109,11 +110,12 @@ fun CloudAuthSignInGate(
     apkInstallState: ApkInstallUiState,
     onAuthSuccess: () -> Unit,
     onCheckAndInstallUpdate: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    unconfiguredMessageAr: String = ""
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManagerLazy = remember(context) { lazy { CredentialManager.create(context) } }
+    val credentialManagerLazy = remember(context) { lazy { createCredentialManagerOrNull(context) } }
     val accent = LocalCockpitAccent.current
     val textColors = LocalCockpitTextColors.current
 
@@ -124,7 +126,7 @@ fun CloudAuthSignInGate(
         withFrameNanos { }
         withFrameNanos { }
         delay(1_400L)
-        if (hasValidSignature) {
+        if (hasValidSignature && unconfiguredMessageAr.isBlank()) {
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManagerLazy.value,
@@ -197,9 +199,10 @@ fun CloudAuthSignInGate(
                 DeviceIdSnippetCard(deviceId = deviceId)
 
                 if (hasValidSignature) {
-                    if (authErrorAr.isNotBlank()) {
+                    val displayedError = authErrorAr.ifBlank { unconfiguredMessageAr }
+                    if (displayedError.isNotBlank()) {
                         Text(
-                            text = authErrorAr,
+                            text = displayedError,
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                             color = StatusCritical,
                             textAlign = TextAlign.Center

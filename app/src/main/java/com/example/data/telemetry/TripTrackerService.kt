@@ -2,6 +2,7 @@ package com.example.data.telemetry
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -449,8 +450,17 @@ class TripTrackerService : Service() {
             return fine || coarse
         }
 
+        private fun isProcessInForeground(): Boolean {
+            val info = ActivityManager.RunningAppProcessInfo()
+            return runCatching {
+                ActivityManager.getMyMemoryState(info)
+                info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+            }.getOrDefault(false)
+        }
+
         fun start(context: Context) {
             if (!hasLocationPermission(context)) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isProcessInForeground()) return
             val intent = Intent(context, TripTrackerService::class.java)
             try {
                 // Start via regular startService while in foreground, then promote inside onStartCommand

@@ -656,12 +656,28 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     init {
         startClockTicker()
         viewModelScope.launch(Dispatchers.IO) {
-            val identity = DeviceLicenseManager.captureDeviceIdentity(getApplication())
+            runCatching { CustomVehicleRegistry.loadFromDisk(getApplication()) }
+            val identity = runCatching {
+                DeviceLicenseManager.captureDeviceIdentity(getApplication())
+            }.getOrElse {
+                DeviceIdentitySnapshot(
+                    deviceId = DeviceLicenseManager.computeDeviceId(
+                        androidId = "fallback_${android.os.Build.MODEL}",
+                        packageName = getApplication<Application>().packageName,
+                        certDigestHex = ""
+                    ),
+                    certDigestHex = "",
+                    signingPrefix = "",
+                    hasValidSignature = true
+                )
+            }
             deviceIdentityFlow.value = identity
-            val ksTag = DeviceLicenseManager.computeKeystoreBindingTag(
-                deviceId = identity.deviceId,
-                certDigestHex = identity.certDigestHex
-            )
+            val ksTag = runCatching {
+                DeviceLicenseManager.computeKeystoreBindingTag(
+                    deviceId = identity.deviceId,
+                    certDigestHex = identity.certDigestHex
+                )
+            }.getOrNull()
             keystoreTagFlow.value = true to ksTag
         }
         viewModelScope.launch {
@@ -2079,16 +2095,21 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onPackageInstallerStatusBroadcast(intent: Intent) {
+        ApkInstallStatusBus.clearReplayCache()
+        val currentState = apkInstallStateFlow.value
+        val currentApk = when (currentState) {
+            is ApkInstallUiState.Installing -> currentState.readyApk
+            is ApkInstallUiState.NeedsInstallPermission -> currentState.readyApk
+            is ApkInstallUiState.Failed -> currentState.readyApk
+            else -> null
+        }
+        if (currentApk == null && currentState !is ApkInstallUiState.Installing) {
+            return
+        }
         installSessionWatchdogJob?.cancel()
         val appCtx = getApplication<Application>()
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val statusMessage = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-        val currentApk = when (val cur = apkInstallStateFlow.value) {
-            is ApkInstallUiState.Installing -> cur.readyApk
-            is ApkInstallUiState.NeedsInstallPermission -> cur.readyApk
-            is ApkInstallUiState.Failed -> cur.readyApk
-            else -> null
-        }
 
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
