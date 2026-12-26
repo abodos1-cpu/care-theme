@@ -1486,6 +1486,69 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         downloadOrGenerateVehiclePackForSpec(model, colorId, forceRedownload)
     }
 
+    fun refreshFreeVehicleCatalogIndex(forceRefresh: Boolean = false) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val currentDeviceId = deviceIdentityFlow.value?.deviceId
+            Vehicle360PackManager.refreshCloudCatalogIndex(
+                deviceId = currentDeviceId,
+                forceRefresh = forceRefresh
+            )
+        }
+    }
+
+    fun installDeviceAssignedVehiclePack(
+        assignment: com.example.data.vehicle.DeviceAssignedVehicleSpec,
+        onInstalled: (VehicleModelSpec, VehicleColorOption) -> Unit = { _, _ -> }
+    ) {
+        vehiclePackJob?.cancel()
+        vehiclePackJob = viewModelScope.launch(Dispatchers.IO) {
+            val color = VehicleColorOption.fromId(assignment.colorId)
+            _vehiclePackUiState.value = VehiclePackUiState.Working(
+                modelId = assignment.modelId,
+                colorId = color.id,
+                stepIndex = 0,
+                totalSteps = 5,
+                statusAr = "جاري تنزيل سيارتك المخصصة (${assignment.titleAr}) من المستودع المجاني...",
+                isAiTask = false,
+                stageIndex = 1
+            )
+            try {
+                val (spec, _) = Vehicle360PackManager.downloadDeviceAssignedVehiclePack(
+                    context = getApplication(),
+                    assignment = assignment,
+                    onProgress = { progressState ->
+                        _vehiclePackUiState.value = progressState
+                    }
+                )
+                prefsRepo.setSelectedVehicleProfile(
+                    brandId = spec.brand.id,
+                    modelId = spec.id,
+                    variantAr = spec.variantsAr.firstOrNull().orEmpty(),
+                    colorId = color.id,
+                    displayName = spec.shortTitleAr
+                )
+                _vehiclePackUiState.value = VehiclePackUiState.Success(
+                    modelId = spec.id,
+                    colorId = color.id,
+                    messageAr = "تم تحميل وتطبيق سيارتك المخصصة (${spec.shortTitleAr}) بـ 360° مجاناً ✓",
+                    readyForPreviewSave = true
+                )
+                withContext(Dispatchers.Main) {
+                    onInstalled(spec, color)
+                }
+            } catch (e: CancellationException) {
+                _vehiclePackUiState.value = VehiclePackUiState.Idle
+                throw e
+            } catch (e: Exception) {
+                _vehiclePackUiState.value = VehiclePackUiState.Error(
+                    modelId = assignment.modelId,
+                    colorId = color.id,
+                    messageAr = e.localizedMessage ?: "تعذر تنزيل السيارة المخصصة حالياً. تحقق من الإنترنت وحاول مجدداً."
+                )
+            }
+        }
+    }
+
     fun downloadOrGenerateVehiclePackForSpec(
         model: VehicleModelSpec,
         colorId: String,
@@ -1493,6 +1556,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     ) {
         vehiclePackJob?.cancel()
         val color = VehicleColorOption.fromId(colorId)
+        val currentDeviceId = deviceIdentityFlow.value?.deviceId
         vehiclePackJob = viewModelScope.launch(Dispatchers.IO) {
             if (model.isDynamicVinModel) {
                 CustomVehicleRegistry.registerAndPersist(getApplication(), model)
@@ -1502,8 +1566,8 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 colorId = color.id,
                 stepIndex = 0,
                 totalSteps = 10,
-                statusAr = "جاري تجهيز مجسم 360° لـ ${model.shortTitleAr} (${color.labelAr})...",
-                isAiTask = true,
+                statusAr = "جاري فحص المستودع المجاني لـ ${model.shortTitleAr} (${color.labelAr})...",
+                isAiTask = false,
                 stageIndex = 1
             )
             try {
@@ -1512,6 +1576,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                     model = model,
                     color = color,
                     forceRedownload = forceRedownload,
+                    deviceId = currentDeviceId,
                     onProgress = { progressState ->
                         _vehiclePackUiState.value = progressState
                     }
@@ -1519,7 +1584,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 _vehiclePackUiState.value = VehiclePackUiState.Success(
                     modelId = model.id,
                     colorId = color.id,
-                    messageAr = "اكتمل تجهيز وتنقية مجسم 360° لـ ${model.shortTitleAr} (${color.labelAr}) — عاين السيارة ثم اضغط حفظ ✓",
+                    messageAr = "اكتمل تحميل وتنقية مجسم 360° لـ ${model.shortTitleAr} (${color.labelAr}) — عاين السيارة ثم اضغط حفظ ✓",
                     readyForPreviewSave = true
                 )
             } catch (e: CancellationException) {
@@ -1527,11 +1592,17 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                 throw e
             } catch (e: Exception) {
                 val isAppCheck = com.example.data.vehicle.VehicleAiImageEnhancer.isAppCheckError(e)
+                val isBilling = com.example.data.vehicle.VehicleAiImageEnhancer.isBillingOrPlanError(e)
                 _vehiclePackUiState.value = VehiclePackUiState.Error(
                     modelId = model.id,
                     colorId = color.id,
-                    messageAr = e.localizedMessage ?: "تعذر توليد مجسم 360° حالياً. تحقق من الإنترنت وحاول مجدداً.",
-                    isAppCheckError = isAppCheck
+                    messageAr = if (isBilling) {
+                        "هذه السيارة (${model.shortTitleAr}) ليست مضافة في المستودع المجاني بعد. اضغط «طلب تجهيز سيارتي 360° مجاناً» وسنجهزها وننزلها مباشرة على معرّف شاشتك بدون أي تكلفة."
+                    } else {
+                        e.localizedMessage ?: "هذه السيارة ليست متوفرة بعد في المستودع المجاني — يمكنك طلب تجهيزها مجاناً بالأسفل."
+                    },
+                    isAppCheckError = isAppCheck && !isBilling,
+                    isNotInRepoYet = isBilling || !isAppCheck
                 )
             }
         }

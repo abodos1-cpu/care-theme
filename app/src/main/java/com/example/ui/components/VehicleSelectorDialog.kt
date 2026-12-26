@@ -118,7 +118,9 @@ import com.example.data.preferences.resolveModelsForBrand
 import com.example.data.preferences.resolveVehicleModel
 import com.example.data.preferences.searchVehicleCatalog
 import com.example.data.vehicle.CachedVehiclePackFiles
+import com.example.data.vehicle.DeviceAssignedVehicleSpec
 import com.example.data.vehicle.Vehicle360PackManager
+import com.example.data.vehicle.Vehicle360RequestRecord
 import com.example.data.vehicle.VehiclePackUiState
 import com.example.ui.theme.CockpitCard
 import com.example.ui.theme.CockpitCardElevated
@@ -135,7 +137,8 @@ import kotlin.math.roundToInt
 
 private enum class SelectorTabMode {
     VIN_STUDIO,
-    CATALOG
+    CATALOG,
+    ADMIN_REQUESTS
 }
 
 private data class QuickAngleOption(
@@ -156,6 +159,24 @@ fun VehicleSelectorDialog(
     settings: CockpitSettings,
     packUiState: VehiclePackUiState = VehiclePackUiState.Idle,
     autoStartVinPipeline: Boolean = false,
+    currentDeviceId: String = "",
+    isOwnerAdmin: Boolean = false,
+    myVehicleRequests: List<Vehicle360RequestRecord> = emptyList(),
+    adminVehicleRequests: List<Vehicle360RequestRecord> = emptyList(),
+    isSubmittingVehicleRequest: Boolean = false,
+    vehicleRequestFeedbackAr: String? = null,
+    onRefreshFreeCatalogIndex: (forceRefresh: Boolean) -> Unit = {},
+    onInstallDeviceAssignedVehicle: (
+        assignment: DeviceAssignedVehicleSpec,
+        onInstalled: (VehicleModelSpec, VehicleColorOption) -> Unit
+    ) -> Unit = { _, _ -> },
+    onSubmitVehicleRequest: (
+        model: VehicleModelSpec,
+        color: VehicleColorOption,
+        vin: String
+    ) -> Unit = { _, _, _ -> },
+    onAdminMarkRequestFulfilled: (Vehicle360RequestRecord) -> Unit = {},
+    onAdminDeleteRequest: (Vehicle360RequestRecord) -> Unit = {},
     onDownloadVehiclePack: (modelId: String, colorId: String, forceRedownload: Boolean) -> Unit = { _, _, _ -> },
     onDownloadVehiclePackForSpec: (model: VehicleModelSpec, colorId: String, forceRedownload: Boolean) -> Unit = { m, c, f ->
         onDownloadVehiclePack(m.id, c, f)
@@ -178,6 +199,12 @@ fun VehicleSelectorDialog(
     val accent = LocalCockpitAccent.current
     val context = LocalContext.current
     val packRevision by Vehicle360PackManager.packRevisionFlow.collectAsStateWithLifecycle()
+    val catalogReadyModels by Vehicle360PackManager.catalogReadyModelsFlow.collectAsStateWithLifecycle()
+    val deviceAssignment by Vehicle360PackManager.deviceAssignmentFlow.collectAsStateWithLifecycle()
+
+    LaunchedEffect(currentDeviceId) {
+        onRefreshFreeCatalogIndex(false)
+    }
 
     val savedVinMatch = remember(
         settings.vehicleVin,
@@ -446,13 +473,24 @@ fun VehicleSelectorDialog(
                                     onClick = { activeTab = SelectorTabMode.VIN_STUDIO }
                                 )
                                 ModeSwitcherChip(
-                                    label = "المعرض (${VehicleBrand.entries.size})",
+                                    label = "المعرض (${com.example.data.preferences.VEHICLE_CATALOG_MODELS.size})",
                                     icon = Icons.Rounded.DirectionsCar,
                                     selected = activeTab == SelectorTabMode.CATALOG,
                                     accentColor = accent.primary,
                                     testTagName = "toggle_manual_catalog_button",
                                     onClick = { activeTab = SelectorTabMode.CATALOG }
                                 )
+                                if (isOwnerAdmin) {
+                                    val pendingCount = adminVehicleRequests.count { it.isPending }
+                                    ModeSwitcherChip(
+                                        label = if (pendingCount > 0) "الطلبات ($pendingCount)" else "الطلبات",
+                                        icon = Icons.Rounded.Shield,
+                                        selected = activeTab == SelectorTabMode.ADMIN_REQUESTS,
+                                        accentColor = StatusOptimal,
+                                        testTagName = "toggle_admin_requests_tab_button",
+                                        onClick = { activeTab = SelectorTabMode.ADMIN_REQUESTS }
+                                    )
+                                }
                                 Surface(
                                     modifier = Modifier
                                         .size(48.dp)
@@ -522,7 +560,30 @@ fun VehicleSelectorDialog(
                                 modifier = ctrlModifier.verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                if (activeTab == SelectorTabMode.VIN_STUDIO) {
+                                if (deviceAssignment != null) {
+                                    val assigned = deviceAssignment!!
+                                    DeviceAssignedVehicleBanner(
+                                        assignment = assigned,
+                                        isWorking = isAnyTaskWorking,
+                                        accentColor = accent.primary,
+                                        onInstallAssignedVehicle = {
+                                            onInstallDeviceAssignedVehicle(assigned) { spec, col ->
+                                                selectedBrand = spec.brand
+                                                selectedModel = spec
+                                                selectedColor = col
+                                                selectedVariant = spec.variantsAr.firstOrNull().orEmpty()
+                                            }
+                                        }
+                                    )
+                                }
+                                if (activeTab == SelectorTabMode.ADMIN_REQUESTS && isOwnerAdmin) {
+                                    AdminVehicleRequestsPanel(
+                                        requests = adminVehicleRequests,
+                                        accentColor = accent.primary,
+                                        onMarkFulfilled = onAdminMarkRequestFulfilled,
+                                        onDeleteRequest = onAdminDeleteRequest
+                                    )
+                                } else if (activeTab == SelectorTabMode.VIN_STUDIO) {
                                     VinAuto360StudioPanel(
                                         vinInput = vinInput,
                                         isDecoding = isDecodingVin,
@@ -625,6 +686,25 @@ fun VehicleSelectorDialog(
                                         onSelectColor = {
                                             selectedColor = it
                                             onClearPackStatus()
+                                        },
+                                        catalogReadyModels = catalogReadyModels
+                                    )
+                                }
+                                if (!isOfflineReady && activeTab != SelectorTabMode.ADMIN_REQUESTS) {
+                                    CustomerVehicleRequestCard(
+                                        model = selectedModel,
+                                        color = selectedColor,
+                                        deviceId = currentDeviceId,
+                                        existingRequests = myVehicleRequests,
+                                        isSubmitting = isSubmittingVehicleRequest,
+                                        feedbackMessageAr = vehicleRequestFeedbackAr,
+                                        accentColor = accent.primary,
+                                        onSubmitRequest = {
+                                            onSubmitVehicleRequest(selectedModel, selectedColor, vinInput)
+                                        },
+                                        onCheckForReadyVehicle = {
+                                            onRefreshFreeCatalogIndex(true)
+                                            onDownloadVehiclePackForSpec(selectedModel, selectedColor.id, false)
                                         }
                                     )
                                 }
@@ -663,7 +743,30 @@ fun VehicleSelectorDialog(
                                         .fillMaxWidth()
                                         .wrapContentHeight()
                                 )
-                                if (activeTab == SelectorTabMode.VIN_STUDIO) {
+                                if (deviceAssignment != null) {
+                                    val assigned = deviceAssignment!!
+                                    DeviceAssignedVehicleBanner(
+                                        assignment = assigned,
+                                        isWorking = isAnyTaskWorking,
+                                        accentColor = accent.primary,
+                                        onInstallAssignedVehicle = {
+                                            onInstallDeviceAssignedVehicle(assigned) { spec, col ->
+                                                selectedBrand = spec.brand
+                                                selectedModel = spec
+                                                selectedColor = col
+                                                selectedVariant = spec.variantsAr.firstOrNull().orEmpty()
+                                            }
+                                        }
+                                    )
+                                }
+                                if (activeTab == SelectorTabMode.ADMIN_REQUESTS && isOwnerAdmin) {
+                                    AdminVehicleRequestsPanel(
+                                        requests = adminVehicleRequests,
+                                        accentColor = accent.primary,
+                                        onMarkFulfilled = onAdminMarkRequestFulfilled,
+                                        onDeleteRequest = onAdminDeleteRequest
+                                    )
+                                } else if (activeTab == SelectorTabMode.VIN_STUDIO) {
                                     VinAuto360StudioPanel(
                                         vinInput = vinInput,
                                         isDecoding = isDecodingVin,
@@ -766,6 +869,25 @@ fun VehicleSelectorDialog(
                                         onSelectColor = {
                                             selectedColor = it
                                             onClearPackStatus()
+                                        },
+                                        catalogReadyModels = catalogReadyModels
+                                    )
+                                }
+                                if (!isOfflineReady && activeTab != SelectorTabMode.ADMIN_REQUESTS) {
+                                    CustomerVehicleRequestCard(
+                                        model = selectedModel,
+                                        color = selectedColor,
+                                        deviceId = currentDeviceId,
+                                        existingRequests = myVehicleRequests,
+                                        isSubmitting = isSubmittingVehicleRequest,
+                                        feedbackMessageAr = vehicleRequestFeedbackAr,
+                                        accentColor = accent.primary,
+                                        onSubmitRequest = {
+                                            onSubmitVehicleRequest(selectedModel, selectedColor, vinInput)
+                                        },
+                                        onCheckForReadyVehicle = {
+                                            onRefreshFreeCatalogIndex(true)
+                                            onDownloadVehiclePackForSpec(selectedModel, selectedColor.id, false)
                                         }
                                     )
                                 }
@@ -835,11 +957,15 @@ fun VehicleSelectorDialog(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
+                                val isReadyInFreeRepo = remember(selectedModel.id, catalogReadyModels) {
+                                    Vehicle360PackManager.isModelReadyInFreeRepo(selectedModel)
+                                }
                                 Text(
                                     text = when {
-                                        isWorkingOnSelected -> "جاري توليد وتنقية مجسم 360°..."
+                                        isWorkingOnSelected -> "جاري تحميل وتنقية مجسم 360°..."
                                         isOfflineReady -> "حفظ واعتماد $previewDisplayName ✓"
-                                        else -> "توليد وتنقية مجسم 360° للمعاينة ✨"
+                                        isReadyInFreeRepo -> "تحميل مجاني من المستودع 360° ✓"
+                                        else -> "فحص المستودع / تجهيز 360°"
                                     },
                                     fontWeight = FontWeight.ExtraBold,
                                     maxLines = 1,
@@ -2126,7 +2252,8 @@ private fun VehicleSelectorStepsColumn(
     onSelectBrand: (VehicleBrand) -> Unit,
     onSelectModel: (VehicleModelSpec) -> Unit,
     onSelectVariant: (String) -> Unit,
-    onSelectColor: (VehicleColorOption) -> Unit
+    onSelectColor: (VehicleColorOption) -> Unit,
+    catalogReadyModels: Set<String> = emptySet()
 ) {
     val context = LocalContext.current
 
@@ -2308,7 +2435,9 @@ private fun VehicleSelectorStepsColumn(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val tagColor = if (model.isBundledOffline || isCachedOnDisk || modelReadyOffline) {
+                            val isReadyInRepo = model.id in catalogReadyModels ||
+                                Vehicle360PackManager.isModelReadyInFreeRepo(model)
+                            val tagColor = if (model.isBundledOffline || isCachedOnDisk || modelReadyOffline || isReadyInRepo) {
                                 StatusOptimal
                             } else {
                                 StatusCaution
@@ -2316,7 +2445,8 @@ private fun VehicleSelectorStepsColumn(
                             val tagLabel = when {
                                 isCachedOnDisk -> "محمّل ✓"
                                 model.isBundledOffline -> "مدمج ✓"
-                                else -> "360° ⬇"
+                                isReadyInRepo -> "مجاني 360° ✓"
+                                else -> "اطلب 360°"
                             }
                             Surface(
                                 color = tagColor.copy(alpha = 0.16f),

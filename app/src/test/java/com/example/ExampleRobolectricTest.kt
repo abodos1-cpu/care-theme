@@ -351,5 +351,122 @@ class ExampleRobolectricTest {
         processed.recycle()
         refAnchor.recycle()
     }
+
+    @Test
+    fun hundredCarSaudiCatalogVinMatchingAndFree360RepoResolutionWork() {
+        // 1. Verify exact 100 Saudi/Gulf models across all 17 brands with unique IDs
+        val models = com.example.data.preferences.VEHICLE_CATALOG_MODELS
+        assertEquals(100, models.size)
+        assertEquals(100, models.map { it.id }.toSet().size)
+        assertEquals(17, com.example.data.preferences.VehicleBrand.entries.size)
+        assertTrue(models.map { it.brand }.toSet().size == 17)
+
+        // 2. Verify VIN matching maps 2008 Toyota Yaris cleanly to toyota_yaris_2008
+        val matchedYaris = com.example.data.preferences.matchVehicleModelFromVin(
+            make = "Toyota",
+            model = "Yaris",
+            year = "2008",
+            vin = "JTDKW923181085908"
+        )
+        assertEquals("toyota_yaris_2008", matchedYaris?.model?.id)
+        assertTrue(matchedYaris?.isExactModelMatch == true)
+
+        // 3. Verify 5-tier free GitHub 360 catalog matching + per-Device ID assignment
+        val sampleCatalogJson = """
+            {
+              "version": 1,
+              "models": {
+                "toyota_yaris_2008": {
+                  "white": {
+                    "front": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_yaris_2008/white/front.jpg",
+                    "front_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_yaris_2008/white/front_side.jpg",
+                    "side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_yaris_2008/white/side.jpg",
+                    "rear_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_yaris_2008/white/rear_side.jpg",
+                    "rear": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_yaris_2008/white/rear.jpg"
+                  }
+                }
+              },
+              "device_assignments": {
+                "HV9-TEST-1234-ABCD": {
+                  "modelId": "toyota_yaris_2008",
+                  "colorId": "white",
+                  "titleAr": "تويوتا يارس 2008",
+                  "makeEn": "Toyota",
+                  "modelEn": "Yaris",
+                  "year": 2008
+                }
+              }
+            }
+        """.trimIndent()
+
+        val readyIds = com.example.data.vehicle.Vehicle360PackManager.parseCatalogReadyModelIds(sampleCatalogJson)
+        assertTrue("toyota_yaris_2008" in readyIds)
+
+        // Exact match + fallback color match + vin_ prefix stripping + closest year match
+        val exactUrls = com.example.data.vehicle.Vehicle360PackManager.parseCatalogAngleUrls(
+            rawJson = sampleCatalogJson,
+            modelId = "toyota_yaris_2008",
+            colorId = "white"
+        )
+        assertEquals(5, exactUrls?.size)
+
+        val fallbackColorUrls = com.example.data.vehicle.Vehicle360PackManager.parseCatalogAngleUrls(
+            rawJson = sampleCatalogJson,
+            modelId = "vin_toyota_yaris_2008",
+            colorId = "silver",
+            makeEn = "Toyota",
+            modelEn = "Yaris",
+            studioYear = 2008
+        )
+        assertEquals(5, fallbackColorUrls?.size)
+
+        val nearbyYearUrls = com.example.data.vehicle.Vehicle360PackManager.parseCatalogAngleUrls(
+            rawJson = sampleCatalogJson,
+            modelId = "vin_toyota_yaris_2010",
+            colorId = "white",
+            makeEn = "Toyota",
+            modelEn = "Yaris",
+            studioYear = 2010
+        )
+        assertEquals(5, nearbyYearUrls?.size)
+
+        val assigned = com.example.data.vehicle.Vehicle360PackManager.parseDeviceAssignment(
+            rawJson = sampleCatalogJson,
+            deviceId = "hv9-test-1234-abcd"
+        )
+        assertEquals("toyota_yaris_2008", assigned?.modelId)
+        assertEquals(5, assigned?.angleUrls?.size)
+
+        // 4. Verify admin batch request formatter includes Device ID, VIN, and skips already fulfilled
+        val formatted = com.example.data.vehicle.VehicleRequestRepository.formatPendingRequestsForAssistant(
+            listOf(
+                com.example.data.vehicle.Vehicle360RequestRecord(
+                    id = "req_1",
+                    deviceId = "HV9-TEST-1234-ABCD",
+                    vin = "JTDKW923181085908",
+                    makeEn = "Toyota",
+                    modelEn = "Yaris",
+                    year = "2008",
+                    colorId = "white",
+                    displayTitleAr = "تويوتا يارس 2008",
+                    status = "pending"
+                ),
+                com.example.data.vehicle.Vehicle360RequestRecord(
+                    id = "req_2",
+                    deviceId = "HV9-DONE-9999-ZZZZ",
+                    makeEn = "Toyota",
+                    modelEn = "Camry",
+                    year = "2025",
+                    colorId = "white",
+                    displayTitleAr = "تويوتا كامري 2025",
+                    status = "fulfilled"
+                )
+            )
+        )
+        assertTrue(formatted.contains("HV9-TEST-1234-ABCD"))
+        assertTrue(formatted.contains("JTDKW923181085908"))
+        assertFalse(formatted.contains("HV9-DONE-9999-ZZZZ"))
+    }
 }
+
 

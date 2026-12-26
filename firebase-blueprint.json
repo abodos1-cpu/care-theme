@@ -82,6 +82,49 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "VehicleRequest": {
+      "title": "VehicleRequest",
+      "description": "Customer request for a 360-degree vehicle studio pack linked to their car head-unit Device ID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Requester Firebase Auth UID." },
+        "userEmail": { "type": "string", "description": "Requester Google email." },
+        "deviceId": { "type": "string", "description": "Car head-unit Device ID (HV9-XXXX-XXXX-XXXX) for direct pack delivery." },
+        "vin": { "type": "string", "description": "Optional 17-character vehicle VIN." },
+        "makeEn": { "type": "string", "description": "Vehicle manufacturer name in English." },
+        "modelEn": { "type": "string", "description": "Vehicle model name in English." },
+        "year": { "type": "string", "description": "Vehicle model year." },
+        "colorId": {
+          "type": "string",
+          "enum": ["black", "white", "grey", "silver", "sand", "blue", "red"],
+          "description": "Requested exterior paint color ID."
+        },
+        "displayTitleAr": { "type": "string", "description": "Human-readable Arabic vehicle title." },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "fulfilled", "rejected"],
+          "description": "Fulfillment workflow state."
+        },
+        "assignedModelId": { "type": "string", "description": "Optional catalog model ID assigned by admin upon fulfillment." },
+        "adminNote": { "type": "string", "description": "Optional admin note for the requester." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp created via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "userEmail",
+        "deviceId",
+        "vin",
+        "makeEn",
+        "modelEn",
+        "year",
+        "colorId",
+        "displayTitleAr",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -100,6 +143,10 @@
     "/licenses/{userId}": {
       "schema": { "$ref": "#/entities/DeviceLicense" },
       "description": "Per-user single-device car launcher license binding."
+    },
+    "/vehicle_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/VehicleRequest" },
+      "description": "Customer 360-degree vehicle image pack requests linked to car Device ID."
     }
   }
 }

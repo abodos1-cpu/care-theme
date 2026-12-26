@@ -121,9 +121,22 @@ sealed interface VehiclePackUiState {
         val modelId: String,
         val colorId: String,
         val messageAr: String,
-        val isAppCheckError: Boolean = false
+        val isAppCheckError: Boolean = false,
+        val isNotInRepoYet: Boolean = false
     ) : VehiclePackUiState
 }
+
+@Immutable
+data class DeviceAssignedVehicleSpec(
+    val deviceId: String,
+    val modelId: String,
+    val colorId: String,
+    val titleAr: String,
+    val makeEn: String,
+    val modelEn: String,
+    val year: Int,
+    val angleUrls: Map<VehicleAngleKey, String>
+)
 
 /**
  * Hybrid On-Demand 360° Vehicle Pack Manager & Permanent Offline Cache.
@@ -207,6 +220,20 @@ object Vehicle360PackManager {
 
     private val _packRevision = MutableStateFlow(0)
     val packRevisionFlow: StateFlow<Int> = _packRevision.asStateFlow()
+
+    private val _catalogReadyModels = MutableStateFlow<Set<String>>(emptySet())
+    val catalogReadyModelsFlow: StateFlow<Set<String>> = _catalogReadyModels.asStateFlow()
+
+    private val _deviceAssignment = MutableStateFlow<DeviceAssignedVehicleSpec?>(null)
+    val deviceAssignmentFlow: StateFlow<DeviceAssignedVehicleSpec?> = _deviceAssignment.asStateFlow()
+
+    @Volatile
+    private var cachedCatalogJson: String? = null
+
+    @Volatile
+    private var cachedCatalogFetchedAtMs: Long = 0L
+
+    private const val CATALOG_CACHE_TTL_MS = 180_000L
 
     private fun bumpRevision() {
         _packRevision.value = _packRevision.value + 1
@@ -348,6 +375,7 @@ object Vehicle360PackManager {
         model: VehicleModelSpec,
         color: VehicleColorOption,
         forceRedownload: Boolean = false,
+        deviceId: String? = null,
         onProgress: (VehiclePackUiState.Working) -> Unit
     ): CachedVehiclePackFiles = withContext(Dispatchers.IO) {
         if (model.isDynamicVinModel) {
@@ -365,20 +393,25 @@ object Vehicle360PackManager {
             runCatching { File(dir, ANCHOR_REF_FILE).delete() }
         }
 
-        // Step 1: Check cloud catalog JSON first (zero AI cost if pre-hosted on GitHub/CDN)
+        // Step 1: Check free GitHub 360° repository (device assignment -> exact model+color -> smart generation/color fallback)
         onProgress(
             VehiclePackUiState.Working(
                 modelId = model.id,
                 colorId = color.id,
                 stepIndex = 0,
                 totalSteps = 10,
-                statusAr = "جاري فحص مكتبة الصور لـ ${model.shortTitleAr}...",
+                statusAr = "جاري فحص المستودع المجاني لـ ${model.shortTitleAr}...",
                 isAiTask = false,
                 stageIndex = 1
             )
         )
 
-        val remoteUrls = fetchCloudCatalogAngleUrls(model.id, color.id)
+        val remoteUrls = fetchCloudCatalogAngleUrls(
+            model = model,
+            colorId = color.id,
+            deviceId = deviceId,
+            forceRefresh = forceRedownload
+        )
         if (remoteUrls != null && remoteUrls.size == 5) {
             val downloadedOk = downloadRemoteAnglesToCache(
                 dir = dir,
@@ -671,59 +704,334 @@ object Vehicle360PackManager {
     }
 
     /**
-     * Parses `cars_catalog.json` if hosted on GitHub:
+     * Parses `cars_catalog.json` hosted free on GitHub:
      * {
+     *   "version": 1,
      *   "models": {
-     *     "toyota_landcruiser_300": {
+     *     "toyota_yaris_2008": {
      *       "white": {
-     *         "front": "https://...",
+     *         "front": "https://raw.githubusercontent.com/...",
      *         "front_side": "https://...",
      *         "side": "https://...",
      *         "rear_side": "https://...",
      *         "rear": "https://..."
      *       }
      *     }
+     *   },
+     *   "device_assignments": {
+     *     "HV9-XXXX-XXXX-XXXX": {
+     *       "modelId": "toyota_yaris_2008",
+     *       "colorId": "white",
+     *       "titleAr": "تويوتا يارس 2008",
+     *       "makeEn": "Toyota",
+     *       "modelEn": "Yaris",
+     *       "year": 2008
+     *     }
      *   }
      * }
      */
-    internal fun parseCatalogAngleUrls(
-        rawJson: String,
-        modelId: String,
-        colorId: String
-    ): Map<VehicleAngleKey, String>? {
+    internal fun extractAngleMap(angleObj: JSONObject?): Map<VehicleAngleKey, String>? {
+        if (angleObj == null) return null
+        val result = mutableMapOf<VehicleAngleKey, String>()
+        for (angle in VehicleAngleKey.entries) {
+            val url = angleObj.optString(angle.id, "").trim()
+            if (url.isNotBlank() && isAllowedImageUrl(url)) {
+                result[angle] = url
+            }
+        }
+        return result.takeIf { it.size == VehicleAngleKey.entries.size }
+    }
+
+    internal fun parseCatalogReadyModelIds(rawJson: String): Set<String> {
         return runCatching {
             val root = JSONObject(rawJson)
-            val modelsObj = root.optJSONObject("models") ?: return@runCatching null
-            val modelObj = modelsObj.optJSONObject(modelId) ?: return@runCatching null
-            val colorObj = modelObj.optJSONObject(colorId) ?: return@runCatching null
-            val result = mutableMapOf<VehicleAngleKey, String>()
-            for (angle in VehicleAngleKey.entries) {
-                val url = colorObj.optString(angle.id, "").trim()
-                if (url.isNotBlank() && isAllowedImageUrl(url)) {
-                    result[angle] = url
+            val modelsObj = root.optJSONObject("models") ?: return@runCatching emptySet()
+            val ready = mutableSetOf<String>()
+            val keys = modelsObj.keys()
+            while (keys.hasNext()) {
+                val modelKey = keys.next()
+                val modelObj = modelsObj.optJSONObject(modelKey) ?: continue
+                val colorKeys = modelObj.keys()
+                var hasAnyCompleteColor = false
+                while (colorKeys.hasNext()) {
+                    val colorKey = colorKeys.next()
+                    if (extractAngleMap(modelObj.optJSONObject(colorKey)) != null) {
+                        hasAnyCompleteColor = true
+                        break
+                    }
+                }
+                if (hasAnyCompleteColor) {
+                    ready.add(modelKey)
                 }
             }
-            result.takeIf { it.size == VehicleAngleKey.entries.size }
+            ready
+        }.getOrDefault(emptySet())
+    }
+
+    internal fun parseDeviceAssignment(
+        rawJson: String,
+        deviceId: String
+    ): DeviceAssignedVehicleSpec? {
+        val cleanDeviceId = deviceId.trim().uppercase(Locale.US)
+        if (cleanDeviceId.isBlank()) return null
+        return runCatching {
+            val root = JSONObject(rawJson)
+            val assignmentsObj = root.optJSONObject("device_assignments") ?: return@runCatching null
+            var matchedObj: JSONObject? = assignmentsObj.optJSONObject(cleanDeviceId)
+            if (matchedObj == null) {
+                val iter = assignmentsObj.keys()
+                while (iter.hasNext()) {
+                    val key = iter.next()
+                    if (key.trim().equals(cleanDeviceId, ignoreCase = true)) {
+                        matchedObj = assignmentsObj.optJSONObject(key)
+                        break
+                    }
+                }
+            }
+            val entry = matchedObj ?: return@runCatching null
+            val modelId = entry.optString("modelId", "").trim()
+            val colorId = entry.optString("colorId", "white").trim().lowercase(Locale.US)
+            if (modelId.isBlank()) return@runCatching null
+
+            // Prefer inline angles, otherwise resolve from models[modelId][colorId]
+            val angles = extractAngleMap(entry.optJSONObject("angles"))
+                ?: run {
+                    val modelsObj = root.optJSONObject("models")
+                    val modelObj = modelsObj?.optJSONObject(modelId)
+                    extractAngleMap(modelObj?.optJSONObject(colorId))
+                        ?: modelObj?.let { pickBestColorFromModelObj(it, colorId) }
+                }
+                ?: return@runCatching null
+
+            DeviceAssignedVehicleSpec(
+                deviceId = cleanDeviceId,
+                modelId = modelId,
+                colorId = colorId,
+                titleAr = entry.optString("titleAr", modelId).trim(),
+                makeEn = entry.optString("makeEn", "").trim(),
+                modelEn = entry.optString("modelEn", "").trim(),
+                year = entry.optInt("year", 2025),
+                angleUrls = angles
+            )
         }.getOrNull()
     }
 
-    private fun fetchCloudCatalogAngleUrls(
-        modelId: String,
-        colorId: String
+    private fun pickBestColorFromModelObj(
+        modelObj: JSONObject,
+        requestedColorId: String
     ): Map<VehicleAngleKey, String>? {
+        extractAngleMap(modelObj.optJSONObject(requestedColorId))?.let { return it }
+        val preferredOrder = listOf("white", "silver", "black", "grey", "sand", "blue", "red")
+        for (fallbackColor in preferredOrder) {
+            extractAngleMap(modelObj.optJSONObject(fallbackColor))?.let { return it }
+        }
+        val keys = modelObj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            extractAngleMap(modelObj.optJSONObject(k))?.let { return it }
+        }
+        return null
+    }
+
+    private fun normalizeCatalogSlug(raw: String): String =
+        raw.trim().lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_')
+
+    internal fun parseCatalogAngleUrls(
+        rawJson: String,
+        modelId: String,
+        colorId: String,
+        makeEn: String = "",
+        modelEn: String = "",
+        studioYear: Int? = null,
+        deviceId: String? = null
+    ): Map<VehicleAngleKey, String>? {
+        return runCatching {
+            val root = JSONObject(rawJson)
+            val normalizedColor = colorId.trim().lowercase(Locale.US)
+
+            // Tier 1: Explicit per-Device ID override when matching this model (or custom device pack)
+            if (!deviceId.isNullOrBlank()) {
+                val assignment = parseDeviceAssignment(rawJson, deviceId)
+                if (assignment != null && (
+                        assignment.modelId.equals(modelId, ignoreCase = true) ||
+                            modelId.removePrefix("vin_").equals(assignment.modelId, ignoreCase = true)
+                        )
+                ) {
+                    return@runCatching assignment.angleUrls
+                }
+            }
+
+            val modelsObj = root.optJSONObject("models") ?: return@runCatching null
+
+            // Build candidate keys from most specific to broader make+model slug
+            val strippedId = modelId.removePrefix("vin_")
+            val slugMake = normalizeCatalogSlug(makeEn)
+            val slugModel = normalizeCatalogSlug(modelEn)
+            val candidateKeys = buildList {
+                add(modelId)
+                if (strippedId != modelId) add(strippedId)
+                if (slugMake.isNotBlank() && slugModel.isNotBlank()) {
+                    if (studioYear != null && studioYear in 1990..2030) {
+                        add("${slugMake}_${slugModel}_$studioYear")
+                    }
+                    add("${slugMake}_${slugModel}")
+                }
+            }.distinct()
+
+            // Tier 2 & 3: Exact color match across candidate keys
+            for (key in candidateKeys) {
+                val modelObj = modelsObj.optJSONObject(key) ?: continue
+                extractAngleMap(modelObj.optJSONObject(normalizedColor))?.let { return@runCatching it }
+            }
+
+            // Tier 4: Same model key with best available studio color (zero-cost instant match)
+            for (key in candidateKeys) {
+                val modelObj = modelsObj.optJSONObject(key) ?: continue
+                pickBestColorFromModelObj(modelObj, normalizedColor)?.let { return@runCatching it }
+            }
+
+            // Tier 5: Same make+model prefix match in catalog (e.g. toyota_yaris_2009 -> toyota_yaris_2008)
+            val basePrefix = if (slugMake.isNotBlank() && slugModel.isNotBlank()) {
+                "${slugMake}_${slugModel}"
+            } else {
+                strippedId.replace(Regex("_\\d{4}$"), "")
+            }
+            if (basePrefix.length >= 4) {
+                var bestKey: String? = null
+                var bestYearDiff = Int.MAX_VALUE
+                val keys = modelsObj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    if (key == basePrefix || key.startsWith("${basePrefix}_")) {
+                        val keyYear = Regex("(\\d{4})$").find(key)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                        val diff = if (studioYear != null && keyYear != null) {
+                            kotlin.math.abs(studioYear - keyYear)
+                        } else {
+                            10
+                        }
+                        if (diff <= 6 && diff < bestYearDiff) {
+                            bestYearDiff = diff
+                            bestKey = key
+                        }
+                    }
+                }
+                if (bestKey != null) {
+                    val matchedObj = modelsObj.optJSONObject(bestKey)
+                    if (matchedObj != null) {
+                        pickBestColorFromModelObj(matchedObj, normalizedColor)?.let { return@runCatching it }
+                    }
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    private fun fetchRawCatalogJson(forceRefresh: Boolean = false): String? {
+        val now = System.currentTimeMillis()
+        val cached = cachedCatalogJson
+        if (!forceRefresh && cached != null && (now - cachedCatalogFetchedAtMs) < CATALOG_CACHE_TTL_MS) {
+            return cached
+        }
         return runCatching {
             val req = Request.Builder()
                 .url(DEFAULT_CLOUD_CATALOG_URL)
                 .header("Accept", "application/json")
+                .header("Cache-Control", "no-cache")
                 .header("User-Agent", "care-theme-vehicle-catalog")
                 .build()
             httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@runCatching null
+                if (!resp.isSuccessful) return@runCatching cached
                 val body = resp.peekBody(MAX_CATALOG_BYTES).string()
-                if (body.isBlank()) return@runCatching null
-                parseCatalogAngleUrls(body, modelId, colorId)
+                if (body.isBlank()) return@runCatching cached
+                cachedCatalogJson = body
+                cachedCatalogFetchedAtMs = System.currentTimeMillis()
+                _catalogReadyModels.value = parseCatalogReadyModelIds(body)
+                body
             }
-        }.getOrNull()
+        }.getOrElse { cached }
+    }
+
+    suspend fun refreshCloudCatalogIndex(
+        deviceId: String? = null,
+        forceRefresh: Boolean = false
+    ): DeviceAssignedVehicleSpec? = withContext(Dispatchers.IO) {
+        val raw = fetchRawCatalogJson(forceRefresh = forceRefresh) ?: return@withContext null
+        _catalogReadyModels.value = parseCatalogReadyModelIds(raw)
+        val assignment = if (!deviceId.isNullOrBlank()) {
+            parseDeviceAssignment(raw, deviceId)
+        } else {
+            null
+        }
+        _deviceAssignment.value = assignment
+        assignment
+    }
+
+    fun isModelReadyInFreeRepo(model: VehicleModelSpec): Boolean {
+        val ready = _catalogReadyModels.value
+        if (ready.isEmpty()) return false
+        if (model.id in ready) return true
+        val stripped = model.id.removePrefix("vin_")
+        if (stripped in ready) return true
+        val slug = "${normalizeCatalogSlug(model.makeEn)}_${normalizeCatalogSlug(model.modelEn)}"
+        if (slug.length >= 4 && ready.any { it == slug || it.startsWith("${slug}_${model.studioYear}") }) {
+            return true
+        }
+        return false
+    }
+
+    private fun fetchCloudCatalogAngleUrls(
+        model: VehicleModelSpec,
+        colorId: String,
+        deviceId: String? = null,
+        forceRefresh: Boolean = false
+    ): Map<VehicleAngleKey, String>? {
+        val raw = fetchRawCatalogJson(forceRefresh = forceRefresh) ?: return null
+        return parseCatalogAngleUrls(
+            rawJson = raw,
+            modelId = model.id,
+            colorId = colorId,
+            makeEn = model.makeEn,
+            modelEn = model.modelEn,
+            studioYear = model.studioYear,
+            deviceId = deviceId
+        )
+    }
+
+    suspend fun downloadDeviceAssignedVehiclePack(
+        context: Context,
+        assignment: DeviceAssignedVehicleSpec,
+        onProgress: (VehiclePackUiState.Working) -> Unit
+    ): Pair<VehicleModelSpec, CachedVehiclePackFiles> = withContext(Dispatchers.IO) {
+        val resolvedCatalogModel = com.example.data.preferences.VEHICLE_CATALOG_MODELS
+            .firstOrNull { it.id == assignment.modelId }
+            ?: CustomVehicleRegistry.get(assignment.modelId)
+            ?: com.example.data.preferences.createDynamicVinVehicleSpec(
+                make = assignment.makeEn.ifBlank { "Vehicle" },
+                model = assignment.modelEn.ifBlank { assignment.titleAr },
+                year = assignment.year.toString(),
+                preferredColor = VehicleColorOption.fromId(assignment.colorId)
+            ).copy(id = assignment.modelId, shortTitleAr = assignment.titleAr)
+
+        if (resolvedCatalogModel.isDynamicVinModel) {
+            CustomVehicleRegistry.registerAndPersist(context, resolvedCatalogModel)
+        }
+        val color = VehicleColorOption.fromId(assignment.colorId)
+        val dir = packDirectory(context, resolvedCatalogModel.id, color.id).apply { mkdirs() }
+        val ok = downloadRemoteAnglesToCache(
+            dir = dir,
+            model = resolvedCatalogModel,
+            color = color,
+            angleUrls = assignment.angleUrls,
+            onProgress = onProgress
+        )
+        if (!ok) {
+            throw IllegalStateException("تعذر تنزيل صور سيارتك المخصصة من المستودع. تحقق من الإنترنت وحاول مجدداً.")
+        }
+        runCatching { File(dir, AI_MARKER_FILE).delete() }
+        bumpRevision()
+        val cached = resolveCachedPack(context, resolvedCatalogModel.id, color.id)
+            ?: throw IllegalStateException("اكتمل التنزيل ولكن تعذر التحقق من ملفات الـ 360°.")
+        resolvedCatalogModel to cached
     }
 
     private fun downloadRemoteAnglesToCache(

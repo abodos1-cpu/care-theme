@@ -72,7 +72,24 @@ object VehicleAiImageEnhancer {
         }
     }
 
+    internal fun isBillingOrPlanError(e: Throwable): Boolean {
+        val text = buildString {
+            append(e.message.orEmpty())
+            append(' ')
+            append(e.localizedMessage.orEmpty())
+            append(' ')
+            append(e.cause?.message.orEmpty())
+        }.lowercase()
+        return text.contains("blaze") ||
+            text.contains("billing") ||
+            text.contains("upgrade") ||
+            text.contains("to access this model") ||
+            text.contains("limit: 0") ||
+            text.contains("free_tier")
+    }
+
     internal fun isAppCheckError(e: Throwable): Boolean {
+        if (isBillingOrPlanError(e)) return false
         val text = buildString {
             append(e.message.orEmpty())
             append(' ')
@@ -179,9 +196,9 @@ object VehicleAiImageEnhancer {
             } catch (e: QuotaExceededException) {
                 lastError = e
                 Log.w(TAG, "Quota exceeded generating ${model.id}/${angle.id} (attempt $attempt/$MAX_ATTEMPTS_PER_ANGLE)", e)
-                if (attempt == MAX_ATTEMPTS_PER_ANGLE) {
+                if (isBillingOrPlanError(e) || attempt == MAX_ATTEMPTS_PER_ANGLE) {
                     throw IllegalStateException(
-                        "تم تجاوز حد استخدام خدمة توليد الصور مؤقتاً. أعد المحاولة بعد دقيقة.",
+                        formatAiErrorMessage("توليد صورة (${angle.labelAr})", e),
                         e
                     )
                 }
@@ -196,7 +213,7 @@ object VehicleAiImageEnhancer {
                     // Force refresh App Check token before retrying
                     warmOrRefreshAppCheckToken(forceRefresh = true)
                 }
-                if (!isRetryableError(e) && !isConfigUnsupportedError(e) && !attachReference) {
+                if (isBillingOrPlanError(e) || (!isRetryableError(e) && !isConfigUnsupportedError(e) && !attachReference)) {
                     break
                 }
             }
@@ -211,10 +228,6 @@ object VehicleAiImageEnhancer {
         when (finalError) {
             is TimeoutCancellationException -> throw IllegalStateException(
                 "انتهى وقت توليد زاوية (${angle.labelAr}). تحقق من سرعة الإنترنت ثم أعد المحاولة (سيُستكمل من آخر زاوية).",
-                finalError
-            )
-            is QuotaExceededException -> throw IllegalStateException(
-                "تم تجاوز حد استخدام خدمة توليد الصور مؤقتاً. أعد المحاولة بعد دقيقة.",
                 finalError
             )
             null -> throw IllegalStateException(
@@ -282,9 +295,9 @@ object VehicleAiImageEnhancer {
                 }
             } catch (e: QuotaExceededException) {
                 lastError = e
-                if (attempt == MAX_ATTEMPTS_PER_ANGLE) {
+                if (isBillingOrPlanError(e) || attempt == MAX_ATTEMPTS_PER_ANGLE) {
                     throw IllegalStateException(
-                        "تم تجاوز حد استخدام خدمة تحسين الصور مؤقتاً. أعد المحاولة بعد قليل.",
+                        formatAiErrorMessage("تحسين زاوية (${angle.labelAr})", e),
                         e
                     )
                 }
@@ -297,7 +310,7 @@ object VehicleAiImageEnhancer {
                 if (isAppCheckError(e)) {
                     warmOrRefreshAppCheckToken(forceRefresh = true)
                 }
-                if (!isRetryableError(e) && !isConfigUnsupportedError(e) && !attachAnchor) {
+                if (isBillingOrPlanError(e) || (!isRetryableError(e) && !isConfigUnsupportedError(e) && !attachAnchor)) {
                     break
                 }
             }
@@ -314,10 +327,6 @@ object VehicleAiImageEnhancer {
                 "انتهى وقت تحسين زاوية (${angle.labelAr}). أعد المحاولة مع اتصال أسرع.",
                 finalError
             )
-            is QuotaExceededException -> throw IllegalStateException(
-                "تم تجاوز حد استخدام خدمة تحسين الصور مؤقتاً. أعد المحاولة بعد قليل.",
-                finalError
-            )
             null -> throw IllegalStateException(
                 "لم يعيد نموذج الذكاء الاصطناعي صورة محسّنة لزاوية (${angle.labelAr})."
             )
@@ -331,8 +340,16 @@ object VehicleAiImageEnhancer {
     internal fun formatAiErrorMessage(actionLabelAr: String, e: Throwable): String {
         val raw = e.localizedMessage?.trim().orEmpty()
         val lower = raw.lowercase()
-        val shortDetail = raw.take(110)
+        val shortDetail = raw.take(140)
         return when {
+            isBillingOrPlanError(e) -> {
+                val detailSuffix = if (shortDetail.isNotBlank()) " ($shortDetail)" else ""
+                "توليد الصور بالذكاء الاصطناعي يتطلب تفعيل خطة Blaze (الدفع حسب الاستخدام) في مشروع Firebase$detailSuffix"
+            }
+            e is QuotaExceededException -> {
+                val detailSuffix = if (shortDetail.isNotBlank()) " ($shortDetail)" else ""
+                "تم تجاوز حد استخدام خدمة توليد الصور (تأكد من تفعيل خطة Firebase Blaze أو أعد المحاولة بعد دقيقة)$detailSuffix"
+            }
             isAppCheckError(e) -> {
                 val diag = getLastAppCheckDiagnostic()
                 val techDetail = listOfNotNull(

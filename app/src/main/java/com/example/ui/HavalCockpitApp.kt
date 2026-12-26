@@ -576,6 +576,38 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                     } else {
                         CloudUiState.Success(emptyList())
                     }
+                    val vehicleRequestRepo = remember(readyRuntime?.firestore, readyRuntime?.auth) {
+                        readyRuntime?.let {
+                            com.example.data.vehicle.VehicleRequestRepository(it.firestore, it.auth)
+                        }
+                    }
+                    val myVehicleRequests by produceState(
+                        initialValue = emptyList<com.example.data.vehicle.Vehicle360RequestRecord>(),
+                        key1 = uid,
+                        key2 = vehicleRequestRepo
+                    ) {
+                        if (uid != null && vehicleRequestRepo != null) {
+                            vehicleRequestRepo.observeMyRequests(uid).collect { value = it }
+                        } else {
+                            value = emptyList()
+                        }
+                    }
+                    val adminVehicleRequests by produceState(
+                        initialValue = emptyList<com.example.data.vehicle.Vehicle360RequestRecord>(),
+                        key1 = cloudGateState.isOwnerAdmin,
+                        key2 = vehicleRequestRepo
+                    ) {
+                        if (cloudGateState.isOwnerAdmin && vehicleRequestRepo != null) {
+                            vehicleRequestRepo.observeAllRequestsForAdmin().collect { value = it }
+                        } else {
+                            value = emptyList()
+                        }
+                    }
+                    var isSubmittingVehicleRequest by remember { mutableStateOf(false) }
+                    var vehicleRequestFeedbackAr by remember { mutableStateOf<String?>(null) }
+                    LaunchedEffect(resolvedDeviceIdentity.deviceId) {
+                        viewModel.refreshFreeVehicleCatalogIndex(forceRefresh = false)
+                    }
                     val onSignOutCloud = remember(credentialManagerLazy, authScope, cloudViewModel) {
                         {
                             signOutGoogle(
@@ -1412,16 +1444,77 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                 settings = state.settings,
                                 packUiState = vehiclePackState,
                                 autoStartVinPipeline = autoStartVin360Pipeline,
+                                currentDeviceId = resolvedDeviceIdentity.deviceId,
+                                isOwnerAdmin = cloudGateState.isOwnerAdmin,
+                                myVehicleRequests = myVehicleRequests,
+                                adminVehicleRequests = adminVehicleRequests,
+                                isSubmittingVehicleRequest = isSubmittingVehicleRequest,
+                                vehicleRequestFeedbackAr = vehicleRequestFeedbackAr,
+                                onRefreshFreeCatalogIndex = viewModel::refreshFreeVehicleCatalogIndex,
+                                onInstallDeviceAssignedVehicle = { assignment, onInstalled ->
+                                    viewModel.installDeviceAssignedVehiclePack(assignment, onInstalled)
+                                },
+                                onSubmitVehicleRequest = { reqModel, reqColor, reqVin ->
+                                    val repo = vehicleRequestRepo
+                                    if (repo == null) {
+                                        vehicleRequestFeedbackAr = "يرجى التأكد من تسجيل الدخول بحساب Google لإرسال طلبك."
+                                    } else {
+                                        isSubmittingVehicleRequest = true
+                                        vehicleRequestFeedbackAr = null
+                                        authScope.launch {
+                                            val result = repo.submitVehicleRequest(
+                                                model = reqModel,
+                                                color = reqColor,
+                                                deviceId = resolvedDeviceIdentity.deviceId,
+                                                vin = reqVin
+                                            )
+                                            isSubmittingVehicleRequest = false
+                                            vehicleRequestFeedbackAr = if (result.isSuccess) {
+                                                "تم إرسال طلبك بنجاح ✓ ستصل سيارتك (${reqModel.shortTitleAr}) تلقائياً على شاشتك فور تجهيزها."
+                                            } else {
+                                                result.exceptionOrNull()?.localizedMessage
+                                                    ?: "تعذر إرسال الطلب حالياً. تحقق من الإنترنت وحاول مجدداً."
+                                            }
+                                        }
+                                    }
+                                },
+                                onAdminMarkRequestFulfilled = { req ->
+                                    val repo = vehicleRequestRepo ?: return@VehicleSelectorDialog
+                                    authScope.launch {
+                                        val res = repo.updateRequestStatusAsAdmin(
+                                            requestId = req.id,
+                                            newStatus = "fulfilled",
+                                            adminNote = "تم التجهيز والإضافة للمستودع وتخصيصها لشاشتك"
+                                        )
+                                        withContext(Dispatchers.Main) {
+                                            Toast.makeText(
+                                                context,
+                                                if (res.isSuccess) "تم تحديد الطلب كمكتمل ✓" else "تعذر تحديث حالة الطلب",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                },
+                                onAdminDeleteRequest = { req ->
+                                    val repo = vehicleRequestRepo ?: return@VehicleSelectorDialog
+                                    authScope.launch {
+                                        repo.cancelMyPendingRequest(req.id)
+                                    }
+                                },
                                 onDownloadVehiclePack = viewModel::downloadOrGenerateVehiclePack,
                                 onDownloadVehiclePackForSpec = viewModel::downloadOrGenerateVehiclePackForSpec,
                                 onEnhanceVehiclePackWithAi = viewModel::enhanceVehiclePackWithAi,
                                 onRestoreOriginalPack = viewModel::restoreOriginalVehiclePack,
                                 onDeleteCachedPack = viewModel::deleteCachedVehiclePack,
                                 onCancelPackTask = viewModel::cancelVehiclePackTask,
-                                onClearPackStatus = viewModel::clearVehiclePackStatus,
+                                onClearPackStatus = {
+                                    vehicleRequestFeedbackAr = null
+                                    viewModel.clearVehiclePackStatus()
+                                },
                                 onDecodeVinAndMatch = viewModel::decodeVinForVehicleSelector,
                                 onConfirmSelection = viewModel::setSelectedVehicleProfile,
                                 onDismiss = {
+                                    vehicleRequestFeedbackAr = null
                                     viewModel.clearVehiclePackStatus()
                                     autoStartVin360Pipeline = false
                                     showVehicleSelectorDialog = false

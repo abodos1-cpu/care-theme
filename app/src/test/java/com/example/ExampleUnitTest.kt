@@ -773,7 +773,8 @@ class ExampleUnitTest {
 
     @Test
     fun vehicleCatalogSelectionAndColorMatrixWork() {
-        assertEquals(7, VehicleBrand.entries.size)
+        assertEquals(17, VehicleBrand.entries.size)
+        assertEquals(100, VEHICLE_CATALOG_MODELS.size)
         assertEquals(VehicleBrand.HAVAL, VehicleBrand.fromId("haval"))
         assertEquals(VehicleBrand.TOYOTA, VehicleBrand.fromId("toyota"))
         assertEquals(VehicleBrand.NISSAN, VehicleBrand.fromId("nissan"))
@@ -781,6 +782,9 @@ class ExampleUnitTest {
         assertEquals(VehicleBrand.TANK, VehicleBrand.fromId("tank"))
         assertEquals(VehicleBrand.FORD, VehicleBrand.fromId("ford"))
         assertEquals(VehicleBrand.HONDA, VehicleBrand.fromId("honda"))
+        assertEquals(VehicleBrand.LEXUS, VehicleBrand.fromId("lexus"))
+        assertEquals(VehicleBrand.KIA, VehicleBrand.fromId("kia"))
+        assertEquals(VehicleBrand.MERCEDES, VehicleBrand.fromId("mercedes"))
         assertEquals(VehicleBrand.HAVAL, VehicleBrand.fromId("unknown_brand"))
 
         val havalModels = resolveModelsForBrand(VehicleBrand.HAVAL)
@@ -1912,15 +1916,13 @@ class ExampleUnitTest {
             vin = "MR2B29F3480000001"
         )
         assertNotNull(yaris2008)
-        assertEquals("vin_toyota_yaris_2008", yaris2008!!.model.id)
-        assertEquals("تويوتا يارس 2008", yaris2008.model.shortTitleAr)
+        assertEquals("toyota_yaris_2008", yaris2008!!.model.id)
         assertEquals(2008, yaris2008.model.studioYear)
-        assertTrue(yaris2008.model.isDynamicVinModel)
         assertFalse(yaris2008.model.isBundledOffline)
         assertTrue(yaris2008.model.bodyStyleEn.contains("sedan", ignoreCase = true))
         assertEquals(yaris2008.model.id, com.example.data.preferences.resolveVehicleModel(yaris2008.model.id).id)
 
-        // Newer Toyota Yaris 2025 matches the Yaris catalog entry (not bundled, ready for 360 generation)
+        // Newer Toyota Yaris 2025 matches the Yaris catalog entry (not bundled, ready for 360 repo)
         val yaris2025 = com.example.data.preferences.matchVehicleModelFromVin(
             make = "Toyota",
             model = "Yaris",
@@ -1939,17 +1941,16 @@ class ExampleUnitTest {
         )
         assertNull(blankModel)
 
-        // Non-catalog global brand (e.g. Kia K5 2024) gets its own dynamic 360 spec
-        val kiaK5 = com.example.data.preferences.matchVehicleModelFromVin(
-            make = "Kia",
-            model = "K5",
+        // Non-catalog global brand (e.g. Subaru Outback 2024) gets its own dynamic 360 spec
+        val subaruOutback = com.example.data.preferences.matchVehicleModelFromVin(
+            make = "Subaru",
+            model = "Outback",
             year = "2024",
-            vin = "KNAG34J72R5000001"
+            vin = "4S4BTANC0R3000001"
         )
-        assertNotNull(kiaK5)
-        assertEquals("vin_kia_k5_2024", kiaK5!!.model.id)
-        assertEquals("كيا K5 2024", kiaK5.model.shortTitleAr)
-        assertTrue(kiaK5.model.isDynamicVinModel)
+        assertNotNull(subaruOutback)
+        assertEquals("vin_subaru_outback_2024", subaruOutback!!.model.id)
+        assertTrue(subaruOutback.model.isDynamicVinModel)
 
         // Offline GCC Toyota Yaris WMI (MR2) + 2008 year code ('8')
         val offlineYaris = com.example.data.advisor.VehicleVinDecoder.decodeOffline("MR2B29F3480000001")

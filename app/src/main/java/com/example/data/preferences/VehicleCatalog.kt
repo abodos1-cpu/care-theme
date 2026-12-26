@@ -56,6 +56,66 @@ enum class VehicleBrand(
         nameEn = "HONDA",
         nameAr = "هوندا",
         logoRes = R.drawable.ic_brand_honda
+    ),
+    LEXUS(
+        id = "lexus",
+        nameEn = "LEXUS",
+        nameAr = "لكزس",
+        logoRes = R.drawable.ic_brand_lexus
+    ),
+    KIA(
+        id = "kia",
+        nameEn = "KIA",
+        nameAr = "كيا",
+        logoRes = R.drawable.ic_brand_kia
+    ),
+    GMC(
+        id = "gmc",
+        nameEn = "GMC",
+        nameAr = "جي إم سي",
+        logoRes = R.drawable.ic_brand_gmc
+    ),
+    CHEVROLET(
+        id = "chevrolet",
+        nameEn = "CHEVROLET",
+        nameAr = "شفروليه",
+        logoRes = R.drawable.ic_brand_chevrolet
+    ),
+    CHANGAN(
+        id = "changan",
+        nameEn = "CHANGAN",
+        nameAr = "شانجان",
+        logoRes = R.drawable.ic_brand_changan
+    ),
+    MG(
+        id = "mg",
+        nameEn = "MG",
+        nameAr = "إم جي",
+        logoRes = R.drawable.ic_brand_mg
+    ),
+    GEELY(
+        id = "geely",
+        nameEn = "GEELY",
+        nameAr = "جيلي",
+        logoRes = R.drawable.ic_brand_geely
+    ),
+    MAZDA(
+        id = "mazda",
+        nameEn = "MAZDA",
+        nameAr = "مازدا",
+        logoRes = R.drawable.ic_brand_mazda
+    ),
+    MITSUBISHI(
+        id = "mitsubishi",
+        nameEn = "MITSUBISHI",
+        nameAr = "ميتسوبيشي",
+        logoRes = R.drawable.ic_brand_mitsubishi
+    ),
+    MERCEDES(
+        id = "mercedes",
+        nameEn = "MERCEDES",
+        nameAr = "مرسيدس",
+        logoRes = R.drawable.ic_brand_mercedes
     );
 
     companion object {
@@ -731,7 +791,7 @@ val VEHICLE_CATALOG_MODELS: List<VehicleModelSpec> = listOf(
         bodyStyleEn = "compact modern crossover SUV",
         searchKeywords = listOf("honda", "cr-v", "crv", "هوندا", "سي ار في")
     )
-)
+) + EXTENDED_SAUDI_VEHICLE_MODELS
 
 /**
  * Persistent in-memory + disk registry for dynamic customer vehicles created directly from any
@@ -1057,11 +1117,21 @@ fun createDynamicVinVehicleSpec(
     val mappedBrand = when {
         makeLower.contains("tank") || makeLower.contains("تانك") || cleanModel.lowercase(Locale.ROOT).contains("tank") -> VehicleBrand.TANK
         makeLower.contains("haval") || makeLower.contains("gwm") || makeLower.contains("هافال") -> VehicleBrand.HAVAL
+        makeLower.contains("lexus") || makeLower.contains("لكزس") || cleanVin.startsWith("JTH") || cleanVin.startsWith("JTJ") -> VehicleBrand.LEXUS
         makeLower.contains("toyota") || makeLower.contains("تويوتا") || cleanVin.startsWith("JT") || cleanVin.startsWith("MR0") || cleanVin.startsWith("MR2") -> VehicleBrand.TOYOTA
         makeLower.contains("nissan") || makeLower.contains("نيسان") || cleanVin.startsWith("JN") -> VehicleBrand.NISSAN
         makeLower.contains("hyundai") || makeLower.contains("هيونداي") || makeLower.contains("هونداي") || cleanVin.startsWith("KMH") -> VehicleBrand.HYUNDAI
+        makeLower.contains("kia") || makeLower.contains("كيا") || cleanVin.startsWith("KNA") || cleanVin.startsWith("KND") -> VehicleBrand.KIA
         makeLower.contains("ford") || makeLower.contains("فورد") -> VehicleBrand.FORD
         makeLower.contains("honda") || makeLower.contains("هوندا") -> VehicleBrand.HONDA
+        makeLower.contains("gmc") || makeLower.contains("جمس") || makeLower.contains("جي إم سي") -> VehicleBrand.GMC
+        makeLower.contains("chevrolet") || makeLower.contains("chevy") || makeLower.contains("شفر") -> VehicleBrand.CHEVROLET
+        makeLower.contains("changan") || makeLower.contains("شانجان") -> VehicleBrand.CHANGAN
+        makeLower.contains("mg") || makeLower.contains("إم جي") || makeLower.contains("ام جي") -> VehicleBrand.MG
+        makeLower.contains("geely") || makeLower.contains("جيلي") -> VehicleBrand.GEELY
+        makeLower.contains("mazda") || makeLower.contains("مازدا") -> VehicleBrand.MAZDA
+        makeLower.contains("mitsubishi") || makeLower.contains("ميتسوبيشي") -> VehicleBrand.MITSUBISHI
+        makeLower.contains("mercedes") || makeLower.contains("مرسيدس") -> VehicleBrand.MERCEDES
         else -> VehicleBrand.TOYOTA
     }
 
@@ -1124,19 +1194,39 @@ fun matchVehicleModelFromVin(
     val detectedBrand: VehicleBrand? = when {
         rawMake.contains("tank") || rawMake.contains("تانك") || rawModel.contains("tank") || rawModel.contains("تانك") -> VehicleBrand.TANK
         rawMake.contains("haval") || rawMake.contains("gwm") || rawMake.contains("هافال") || rawMake.contains("جريت وول") -> VehicleBrand.HAVAL
+        rawMake.contains("lexus") || rawMake.contains("لكزس") -> VehicleBrand.LEXUS
         rawMake.contains("toyota") || rawMake.contains("تويوتا") -> VehicleBrand.TOYOTA
         rawMake.contains("nissan") || rawMake.contains("نيسان") -> VehicleBrand.NISSAN
         rawMake.contains("hyundai") || rawMake.contains("هيونداي") || rawMake.contains("هونداي") -> VehicleBrand.HYUNDAI
+        rawMake.contains("kia") || rawMake.contains("كيا") -> VehicleBrand.KIA
         rawMake.contains("ford") || rawMake.contains("فورد") -> VehicleBrand.FORD
         rawMake.contains("honda") || rawMake.contains("هوندا") -> VehicleBrand.HONDA
+        rawMake.contains("gmc") || rawMake.contains("جمس") || rawMake.contains("جي إم سي") -> VehicleBrand.GMC
+        rawMake.contains("chevrolet") || rawMake.contains("chevy") || rawMake.contains("شفر") -> VehicleBrand.CHEVROLET
+        rawMake.contains("changan") || rawMake.contains("شانجان") -> VehicleBrand.CHANGAN
+        rawMake.contains("mg") || rawMake.contains("إم جي") || rawMake.contains("ام جي") -> VehicleBrand.MG
+        rawMake.contains("geely") || rawMake.contains("جيلي") -> VehicleBrand.GEELY
+        rawMake.contains("mazda") || rawMake.contains("مازدا") -> VehicleBrand.MAZDA
+        rawMake.contains("mitsubishi") || rawMake.contains("ميتسوبيشي") -> VehicleBrand.MITSUBISHI
+        rawMake.contains("mercedes") || rawMake.contains("مرسيدس") -> VehicleBrand.MERCEDES
         cleanVin.startsWith("LGW") -> VehicleBrand.HAVAL
+        cleanVin.startsWith("JTH") || cleanVin.startsWith("JTJ") || cleanVin.startsWith("2T2") -> VehicleBrand.LEXUS
         cleanVin.startsWith("JT") || cleanVin.startsWith("MR0") || cleanVin.startsWith("MR2") ||
             cleanVin.startsWith("MHF") || cleanVin.startsWith("4T1") || cleanVin.startsWith("6T1") ||
             cleanVin.startsWith("NMT") || cleanVin.startsWith("VNK") || cleanVin.startsWith("3MY") -> VehicleBrand.TOYOTA
         cleanVin.startsWith("JN") || cleanVin.startsWith("1N4") || cleanVin.startsWith("5N1") || cleanVin.startsWith("3N1") -> VehicleBrand.NISSAN
         cleanVin.startsWith("KMH") || cleanVin.startsWith("KM8") || cleanVin.startsWith("5NM") -> VehicleBrand.HYUNDAI
+        cleanVin.startsWith("KNA") || cleanVin.startsWith("KND") || cleanVin.startsWith("KNM") -> VehicleBrand.KIA
         cleanVin.startsWith("1FA") || cleanVin.startsWith("1FM") || cleanVin.startsWith("1FT") || cleanVin.startsWith("3FA") -> VehicleBrand.FORD
         cleanVin.startsWith("JHM") || cleanVin.startsWith("1HG") || cleanVin.startsWith("2HG") || cleanVin.startsWith("MRH") -> VehicleBrand.HONDA
+        cleanVin.startsWith("1GK") || cleanVin.startsWith("1GT") -> VehicleBrand.GMC
+        cleanVin.startsWith("1G1") || cleanVin.startsWith("1GN") || cleanVin.startsWith("1GC") -> VehicleBrand.CHEVROLET
+        cleanVin.startsWith("LS4") || cleanVin.startsWith("LS5") -> VehicleBrand.CHANGAN
+        cleanVin.startsWith("LSJ") -> VehicleBrand.MG
+        cleanVin.startsWith("LB3") || cleanVin.startsWith("L6T") -> VehicleBrand.GEELY
+        cleanVin.startsWith("JM1") || cleanVin.startsWith("JM3") || cleanVin.startsWith("JM7") -> VehicleBrand.MAZDA
+        cleanVin.startsWith("JMB") || cleanVin.startsWith("MMB") -> VehicleBrand.MITSUBISHI
+        cleanVin.startsWith("WDB") || cleanVin.startsWith("WDD") || cleanVin.startsWith("W1K") || cleanVin.startsWith("W1N") -> VehicleBrand.MERCEDES
         else -> null
     }
 
@@ -1199,6 +1289,12 @@ fun matchVehicleModelFromVin(
                 if (mentionsPrado && candidate.id == "toyota_prado_2025" && parsedYear >= 2024) score += 25
                 if (mentionsPrado && candidate.id == "toyota_prado_2014" && parsedYear in 2014..2023) score += 25
                 if (mentionsPrado && candidate.id == "toyota_prado_2012" && parsedYear <= 2013) score += 25
+                if (candidate.id == "toyota_yaris_2008" && parsedYear in 2006..2013) score += 30
+                if (candidate.id == "toyota_yaris_2025" && parsedYear >= 2020) score += 25
+                if (candidate.id == "toyota_camry_2018" && parsedYear in 2018..2024) score += 25
+                if (candidate.id == "toyota_camry_2025" && parsedYear >= 2025) score += 25
+                if (candidate.id == "toyota_landcruiser_200" && parsedYear in 2008..2021) score += 25
+                if (candidate.id == "toyota_landcruiser_300" && parsedYear >= 2022) score += 25
                 if (candidate.id == "nissan_patrol_y63" && parsedYear >= 2025) score += 25
                 if (candidate.id == "nissan_patrol_y62" && parsedYear in 2010..2024) score += 25
             }

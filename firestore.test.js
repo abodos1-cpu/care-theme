@@ -482,3 +482,99 @@ test("User profile create/update parity, OWNER_DIRECT admin license, and same-de
   );
 });
 
+test("Vehicle requests: customer create/list/delete isolation and admin fulfillment rules", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: ALICE_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: BOB_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const ownerDb = adminCtx(true).firestore();
+
+  const t0 = new Date(Date.now() - 4000);
+  const t1 = new Date(Date.now() - 1000);
+  const reqId = "req_yaris_2008_001";
+
+  const validRequestPayload = {
+    userId: ALICE_UID,
+    userEmail: ALICE_EMAIL,
+    deviceId: DEVICE_A,
+    vin: "JTDKW923181085908",
+    makeEn: "Toyota",
+    modelEn: "Yaris",
+    year: "2008",
+    colorId: "white",
+    displayTitleAr: "تويوتا يارس 2008",
+    status: "pending",
+    createdAt: t0,
+    updatedAt: t0,
+  };
+
+  // Unauthenticated cannot read or create
+  await assertFails(unauthDb.collection("vehicle_requests").doc(reqId).set(validRequestPayload));
+  await assertFails(unauthDb.collection("vehicle_requests").get());
+
+  // Customer cannot self-fulfill or inject shadow keys
+  await assertFails(
+    aliceDb.collection("vehicle_requests").doc("req_bad_status").set({
+      ...validRequestPayload,
+      status: "fulfilled",
+    })
+  );
+  await assertFails(
+    aliceDb.collection("vehicle_requests").doc("req_bad_ghost").set({
+      ...validRequestPayload,
+      isPriority: true,
+    })
+  );
+
+  // Customer can create valid pending request
+  await assertSucceeds(
+    aliceDb.collection("vehicle_requests").doc(reqId).set(validRequestPayload)
+  );
+
+  // Owner filtered query succeeds; unfiltered list fails for customer
+  await assertSucceeds(
+    aliceDb.collection("vehicle_requests").where("userId", "==", ALICE_UID).get()
+  );
+  await assertFails(aliceDb.collection("vehicle_requests").get());
+
+  // Cross-user read/update/delete denied for Bob
+  await assertFails(bobDb.collection("vehicle_requests").doc(reqId).get());
+  await assertFails(
+    bobDb.collection("vehicle_requests").doc(reqId).update({
+      status: "fulfilled",
+      updatedAt: t1,
+    })
+  );
+  await assertFails(bobDb.collection("vehicle_requests").doc(reqId).delete());
+
+  // Customer cannot self-update status to fulfilled
+  await assertFails(
+    aliceDb.collection("vehicle_requests").doc(reqId).update({
+      status: "fulfilled",
+      assignedModelId: "toyota_yaris_2008",
+      updatedAt: t1,
+    })
+  );
+
+  // Admin can list all requests and mark request fulfilled
+  await assertSucceeds(ownerDb.collection("vehicle_requests").get());
+  await assertSucceeds(
+    ownerDb.collection("vehicle_requests").doc(reqId).update({
+      status: "fulfilled",
+      assignedModelId: "toyota_yaris_2008",
+      adminNote: "تمت الإضافة للمستودع وتخصيصها لشاشتك",
+      updatedAt: t1,
+    })
+  );
+
+  // Once fulfilled, customer cannot delete the fulfilled audit record; admin can
+  await assertFails(aliceDb.collection("vehicle_requests").doc(reqId).delete());
+  await assertSucceeds(ownerDb.collection("vehicle_requests").doc(reqId).delete());
+});
+
+

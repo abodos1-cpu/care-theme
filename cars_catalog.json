@@ -1,0 +1,89 @@
+{
+  "version": 2,
+  "updated_at": "2026-12-26",
+  "repository": "abodos1-cpu/care-theme",
+  "models": {
+    "toyota_yaris_2008": {
+      "white": {
+        "front": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_yaris_2008/white/front.jpg",
+        "front_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_yaris_2008/white/front_side.jpg",
+        "side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_yaris_2008/white/side.jpg",
+        "rear_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_yaris_2008/white/rear_side.jpg",
+        "rear": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_yaris_2008/white/rear.jpg"
+      }
+    },
+    "toyota_camry_2025": {
+      "white": {
+        "front": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_camry_2025/white/front.jpg",
+        "front_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_camry_2025/white/front_side.jpg",
+        "side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_camry_2025/white/side.jpg",
+        "rear_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_camry_2025/white/rear_side.jpg",
+        "rear": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_camry_2025/white/rear.jpg"
+      }
+    },
+    "toyota_landcruiser_300": {
+      "white": {
+        "front": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_landcruiser_300/white/front.jpg",
+        "front_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_landcruiser_300/white/front_side.jpg",
+        "side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_landcruiser_300/white/side.jpg",
+        "rear_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_landcruiser_300/white/rear_side.jpg",
+        "rear": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_landcruiser_300/white/rear.jpg"
+      }
+    },
+    "toyota_prado_2025": {
+      "sand": {
+        "front": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_prado_2025/sand/front.jpg",
+        "front_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_prado_2025/sand/front_side.jpg",
+        "side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_prado_2025/sand/side.jpg",
+        "rear_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_prado_2025/sand/rear_side.jpg",
+        "rear": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_prado_2025/sand/rear.jpg"
+      }
+    },
+    "toyota_hilux_2025": {
+      "white": {
+        "front": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_hilux_2025/white/front.jpg",
+        "front_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_hilux_2025/white/front_side.jpg",
+        "side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_hilux_2025/white/side.jpg",
+        "rear_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_hilux_2025/white/rear_side.jpg",
+        "rear": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_hilux_2025/white/rear.jpg"
+      }
+    },
+    "toyota_fortuner_2025": {
+      "white": {
+        "front": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_fortuner_2025/white/front.jpg",
+        "front_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_fortuner_2025/white/front_side.jpg",
+        "side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_fortuner_2025/white/side.jpg",
+        "rear_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_fortuner_2025/white/rear_side.jpg",
+        "rear": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_fortuner_2025/white/rear.jpg"
+      }
+    },
+    "nissan_patrol_y62": {
+      "white": {
+        "front": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/nissan_patrol_y62/white/front.jpg",
+        "front_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/nissan_patrol_y62/white/front_side.jpg",
+        "side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/nissan_patrol_y62/white/side.jpg",
+        "rear_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/nissan_patrol_y62/white/rear_side.jpg",
+        "rear": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/nissan_patrol_y62/white/rear.jpg"
+      }
+    },
+    "tank_300_2025": {
+      "grey": {
+        "front": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/tank_300_2025/grey/front.jpg",
+        "front_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/tank_300_2025/grey/front_side.jpg",
+        "side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/tank_300_2025/grey/side.jpg",
+        "rear_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/tank_300_2025/grey/rear_side.jpg",
+        "rear": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/tank_300_2025/grey/rear.jpg"
+      }
+    },
+    "ford_taurus_2025": {
+      "white": {
+        "front": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/ford_taurus_2025/white/front.jpg",
+        "front_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/ford_taurus_2025/white/front_side.jpg",
+        "side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/ford_taurus_2025/white/side.jpg",
+        "rear_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/ford_taurus_2025/white/rear_side.jpg",
+        "rear": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/ford_taurus_2025/white/rear.jpg"
+      }
+    }
+  },
+  "device_assignments": {}
+}
