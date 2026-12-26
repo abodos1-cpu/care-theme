@@ -1333,9 +1333,17 @@ private fun Vehicle360PreviewAndPipelineStage(
                                 )
                             }
                             if (!isAppCheckErrorOnThis) {
+                                val readyModels by Vehicle360PackManager.catalogReadyModelsFlow.collectAsStateWithLifecycle()
+                                val isReadyFreeColor = remember(model, readyModels) {
+                                    model.isBundledOffline || Vehicle360PackManager.isModelReadyInFreeRepo(model)
+                                }
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "سيتم توليد 5 زوايا 360° مخصصة لسيارتك وتنقيتها من الشوائب ومحاذاة الكفرات تلقائياً ثم عرضها هنا للمعاينة قبل الحفظ.",
+                                    text = if (isReadyFreeColor) {
+                                        "جاهزة مجاناً بجميع الألوان الـ 7 الأساسية (أسود، أبيض، رصاصي، فضي، رملي، كحلي، عنابي). اضغط لتجهيز لون ${color.labelAr} بـ 5 زوايا 360° وحفظها للعمل بدون إنترنت."
+                                    } else {
+                                        "سيتم تجهيز 5 زوايا 360° مخصصة لسيارتك بلون ${color.labelAr} وتنقيتها ومحاذاة الكفرات تلقائياً ثم عرضها هنا للمعاينة قبل الحفظ."
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextSecondary,
                                     textAlign = TextAlign.Center
@@ -1344,7 +1352,7 @@ private fun Vehicle360PreviewAndPipelineStage(
                                 Button(
                                     onClick = onGenerateNow,
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = accentColor,
+                                        containerColor = if (isReadyFreeColor) StatusOptimal else accentColor,
                                         contentColor = ObsidianBlack
                                     ),
                                     shape = RoundedCornerShape(12.dp),
@@ -1354,14 +1362,18 @@ private fun Vehicle360PreviewAndPipelineStage(
                                         .testTag("download_vehicle_360_pack_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        imageVector = if (isReadyFreeColor) Icons.Rounded.CloudDownload else Icons.Rounded.AutoAwesome,
                                         contentDescription = null,
                                         tint = ObsidianBlack,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "توليد وتنقية 360° الآن ✨",
+                                        text = if (isReadyFreeColor) {
+                                            "تجهيز ${color.labelAr} 360° مجاناً ✓"
+                                        } else {
+                                            "توليد وتنقية 360° الآن ✨"
+                                        },
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
                                         color = ObsidianBlack,
                                         maxLines = 1,
@@ -2161,7 +2173,7 @@ private fun VinAuto360StudioPanel(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "2. اختر لون سيارتك (يُطبّق على زوايا 360°):",
+                text = "2. اختر لون سيارتك (جميع الألوان الـ 7 الأساسية متاحة 360°):",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = accentColor
             )
@@ -2207,10 +2219,14 @@ private fun VinAuto360StudioPanel(
                 }
             }
             if (!isOfflineReady && !isWorking) {
+                val readyModels by Vehicle360PackManager.catalogReadyModelsFlow.collectAsStateWithLifecycle()
+                val isFreeReady = selectedModel.isBundledOffline ||
+                    Vehicle360PackManager.isModelReadyInFreeRepo(selectedModel) ||
+                    selectedModel.id in readyModels
                 Button(
                     onClick = onGenerateForSelected,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = accentColor,
+                        containerColor = if (isFreeReady) StatusOptimal else accentColor,
                         contentColor = ObsidianBlack
                     ),
                     shape = RoundedCornerShape(12.dp),
@@ -2226,7 +2242,11 @@ private fun VinAuto360StudioPanel(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "توليد وتنقية ${selectedModel.shortTitleAr} (${selectedColor.labelAr}) 360°",
+                        text = if (isFreeReady) {
+                            "تحميل وتجهيز ${selectedModel.shortTitleAr} (${selectedColor.labelAr}) 360° مجاناً ✓"
+                        } else {
+                            "توليد وتنقية ${selectedModel.shortTitleAr} (${selectedColor.labelAr}) 360°"
+                        },
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -2526,9 +2546,9 @@ private fun VehicleSelectorStepsColumn(
         }
     }
 
-    // 4. Paint Color
+    // 4. Paint Color (All 7 primary colors unlocked across all bundled & free-repo vehicles)
     Text(
-        text = "4. اختر لون السيارة:",
+        text = "4. اختر لون السيارة (جميع الألوان الـ 7 الأساسية متاحة 360° ✓):",
         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
         color = accentColor
     )

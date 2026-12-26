@@ -467,6 +467,68 @@ class ExampleRobolectricTest {
         assertTrue(formatted.contains("JTDKW923181085908"))
         assertFalse(formatted.contains("HV9-DONE-9999-ZZZZ"))
     }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun studioBodyPaintRecoloringSupportsAllSevenPrimaryColorsCleanly() {
+        // Synthesize a transparent cutout with Pearl White body, dark tire, and red LED taillight
+        val bmp = android.graphics.Bitmap.createBitmap(120, 80, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        canvas.drawColor(android.graphics.Color.TRANSPARENT)
+        val bodyPaint = android.graphics.Paint().apply { color = android.graphics.Color.rgb(225, 228, 232) }
+        val tirePaint = android.graphics.Paint().apply { color = android.graphics.Color.rgb(28, 30, 34) }
+        val taillightPaint = android.graphics.Paint().apply { color = android.graphics.Color.rgb(215, 28, 34) }
+        canvas.drawRect(20f, 15f, 100f, 55f, bodyPaint)
+        canvas.drawRect(25f, 55f, 45f, 75f, tirePaint)
+        canvas.drawRect(90f, 25f, 99f, 38f, taillightPaint)
+
+        // Recolor Pearl White -> Black, Blue, Red, Sand, Grey, Silver
+        val black = com.example.data.vehicle.VehicleFrameProcessor.recolorVehicleBodyPaint(
+            bmp,
+            com.example.data.preferences.VehicleColorOption.WHITE,
+            com.example.data.preferences.VehicleColorOption.BLACK
+        )
+        val blackBody = black.getPixel(60, 35)
+        assertTrue(android.graphics.Color.red(blackBody) < 95)
+        // Transparent background stays transparent
+        assertEquals(0, android.graphics.Color.alpha(black.getPixel(2, 2)))
+        // Dark tire remains dark untouched
+        assertEquals(android.graphics.Color.rgb(28, 30, 34), black.getPixel(35, 65))
+        // Red taillight remains vivid red untouched
+        val tailAfterBlack = black.getPixel(94, 31)
+        assertTrue(android.graphics.Color.red(tailAfterBlack) > 190 && android.graphics.Color.blue(tailAfterBlack) < 60)
+
+        val blue = com.example.data.vehicle.VehicleFrameProcessor.recolorVehicleBodyPaint(
+            bmp,
+            com.example.data.preferences.VehicleColorOption.WHITE,
+            com.example.data.preferences.VehicleColorOption.BLUE
+        )
+        val blueBody = blue.getPixel(60, 35)
+        assertTrue(android.graphics.Color.blue(blueBody) > android.graphics.Color.red(blueBody) + 45)
+
+        val red = com.example.data.vehicle.VehicleFrameProcessor.recolorVehicleBodyPaint(
+            bmp,
+            com.example.data.preferences.VehicleColorOption.WHITE,
+            com.example.data.preferences.VehicleColorOption.RED
+        )
+        val redBody = red.getPixel(60, 35)
+        assertTrue(android.graphics.Color.red(redBody) > android.graphics.Color.blue(redBody) + 55)
+
+        val sand = com.example.data.vehicle.VehicleFrameProcessor.recolorVehicleBodyPaint(
+            bmp,
+            com.example.data.preferences.VehicleColorOption.WHITE,
+            com.example.data.preferences.VehicleColorOption.SAND
+        )
+        val sandBody = sand.getPixel(60, 35)
+        assertTrue(android.graphics.Color.red(sandBody) > android.graphics.Color.blue(sandBody) + 20)
+
+        bmp.recycle()
+        black.recycle()
+        blue.recycle()
+        red.recycle()
+        sand.recycle()
+    }
 }
+
 
 

@@ -8,11 +8,13 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Build
+import com.example.data.preferences.VehicleColorOption
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -63,7 +65,9 @@ object VehicleFrameProcessor {
     fun normalizeStudioFrame(
         source: Bitmap,
         applyClarityPolish: Boolean = true,
-        angle: VehicleAngleKey? = null
+        angle: VehicleAngleKey? = null,
+        recolorFrom: VehicleColorOption? = null,
+        recolorTo: VehicleColorOption? = null
     ): Bitmap {
         val working = prepareBoundedMutableCopy(source)
 
@@ -77,6 +81,14 @@ object VehicleFrameProcessor {
             working.getPixels(pixels, 0, w, 0, 0, w, h)
             removeFloatingArtifactSpeckles(pixels, w, h)
             working.setPixels(pixels, 0, w, 0, 0, w, h)
+        }
+
+        if (recolorFrom != null && recolorTo != null && recolorFrom != recolorTo) {
+            applyStudioBodyPaintRecolorInPlace(
+                bitmap = working,
+                sourceColor = recolorFrom,
+                targetColor = recolorTo
+            )
         }
 
         val bounds = findOpaqueSubjectBounds(working)
@@ -541,5 +553,197 @@ object VehicleFrameProcessor {
             false
         }
         return wrote
+    }
+
+    /**
+     * Produces a recolored studio copy of [source] preserving transparency, dark tires/trim/glass,
+     * headlights, and saturated red/amber taillights while transforming body paint into [targetColor].
+     */
+    fun recolorVehicleBodyPaint(
+        source: Bitmap,
+        sourceColor: VehicleColorOption,
+        targetColor: VehicleColorOption
+    ): Bitmap {
+        val copy = prepareBoundedMutableCopy(source)
+        if (sourceColor != targetColor) {
+            applyStudioBodyPaintRecolorInPlace(copy, sourceColor, targetColor)
+        }
+        return copy
+    }
+
+    private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+        if (edge1 <= edge0) return if (x >= edge1) 1f else 0f
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    private fun applyStudioBodyPaintRecolorInPlace(
+        bitmap: Bitmap,
+        sourceColor: VehicleColorOption,
+        targetColor: VehicleColorOption
+    ) {
+        val w = bitmap.width
+        val h = bitmap.height
+        val total = w * h
+        if (total <= 0) return
+
+        val pixels = IntArray(total)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        for (i in 0 until total) {
+            val c = pixels[i]
+            val a = (c ushr 24) and 0xFF
+            if (a < 20) continue
+
+            val rf = ((c shr 16) and 0xFF) / 255f
+            val gf = ((c shr 8) and 0xFF) / 255f
+            val bf = (c and 0xFF) / 255f
+
+            val maxC = max(rf, max(gf, bf))
+            val minC = min(rf, min(gf, bf))
+            val chroma = maxC - minC
+            val sat = if (maxC > 0.001f) chroma / maxC else 0f
+            val lum = 0.299f * rf + 0.587f * gf + 0.114f * bf
+
+            // Compute selective body-paint mask based on known master studio paint color
+            val rawMask = when (sourceColor) {
+                VehicleColorOption.WHITE -> {
+                    val lumW = smoothstep(0.32f, 0.52f, lum)
+                    val satW = 1f - smoothstep(0.14f, 0.26f, sat)
+                    val chromaW = 1f - smoothstep(0.10f, 0.19f, chroma)
+                    lumW * satW * chromaW
+                }
+                VehicleColorOption.SILVER -> {
+                    val lumW = smoothstep(0.28f, 0.46f, lum)
+                    val satW = 1f - smoothstep(0.14f, 0.26f, sat)
+                    val chromaW = 1f - smoothstep(0.10f, 0.19f, chroma)
+                    lumW * satW * chromaW
+                }
+                VehicleColorOption.GREY -> {
+                    val lumW = smoothstep(0.21f, 0.37f, lum)
+                    val satW = 1f - smoothstep(0.14f, 0.25f, sat)
+                    val chromaW = 1f - smoothstep(0.10f, 0.18f, chroma)
+                    lumW * satW * chromaW
+                }
+                VehicleColorOption.SAND -> {
+                    val hue = computeHueDegrees(rf, gf, bf, maxC, chroma)
+                    val hueDist = min(abs(hue - 38f), 360f - abs(hue - 38f))
+                    val hueW = 1f - smoothstep(22f, 38f, hueDist)
+                    val satW = smoothstep(0.04f, 0.10f, sat) * (1f - smoothstep(0.42f, 0.56f, sat))
+                    val lumW = smoothstep(0.24f, 0.42f, lum)
+                    lumW * hueW * satW
+                }
+                VehicleColorOption.BLUE -> {
+                    val hue = computeHueDegrees(rf, gf, bf, maxC, chroma)
+                    val hueDist = min(abs(hue - 215f), 360f - abs(hue - 215f))
+                    val hueW = 1f - smoothstep(30f, 52f, hueDist)
+                    val satW = smoothstep(0.14f, 0.24f, sat)
+                    val lumW = smoothstep(0.10f, 0.26f, lum)
+                    lumW * hueW * satW
+                }
+                VehicleColorOption.RED -> {
+                    val hue = computeHueDegrees(rf, gf, bf, maxC, chroma)
+                    val hueDist = min(abs(hue - 356f), min(abs(hue - 0f), 360f - abs(hue - 356f)))
+                    val hueW = 1f - smoothstep(20f, 36f, hueDist)
+                    val satW = smoothstep(0.18f, 0.30f, sat)
+                    val lumW = smoothstep(0.10f, 0.26f, lum)
+                    lumW * hueW * satW
+                }
+                VehicleColorOption.BLACK -> {
+                    val lumW = smoothstep(0.06f, 0.18f, lum) * (1f - smoothstep(0.48f, 0.72f, lum))
+                    val satW = 1f - smoothstep(0.14f, 0.25f, sat)
+                    lumW * satW
+                }
+            }
+
+            if (rawMask <= 0.005f) continue
+
+            // Protect blazing white LED DRLs / headlights from turning dark/colored
+            val ledProtect = 1f - smoothstep(0.955f, 0.995f, lum) * 0.78f
+            val mask = (rawMask * ledProtect).coerceIn(0f, 1f)
+            if (mask <= 0.005f) continue
+
+            // Normalize panel shading luminance to [0..1] based on source paint tonal range
+            val normL = when (sourceColor) {
+                VehicleColorOption.WHITE -> ((lum - 0.30f) / 0.67f).coerceIn(0f, 1f)
+                VehicleColorOption.SILVER -> ((lum - 0.26f) / 0.68f).coerceIn(0f, 1f)
+                VehicleColorOption.GREY -> ((lum - 0.20f) / 0.62f).coerceIn(0f, 1f)
+                VehicleColorOption.SAND -> ((lum - 0.24f) / 0.68f).coerceIn(0f, 1f)
+                VehicleColorOption.BLACK -> ((lum - 0.05f) / 0.45f).coerceIn(0f, 1f)
+                VehicleColorOption.BLUE, VehicleColorOption.RED -> ((lum - 0.10f) / 0.65f).coerceIn(0f, 1f)
+            }
+
+            // Physically-inspired glossy automotive clearcoat curve for each target paint
+            var outR: Float
+            var outG: Float
+            var outB: Float
+            when (targetColor) {
+                VehicleColorOption.BLACK -> {
+                    val base = 0.032f + 0.23f * normL.pow(2.15f)
+                    val spec = 0.34f * smoothstep(0.70f, 0.98f, normL).pow(2.3f)
+                    outR = base * 0.92f + spec * 0.96f
+                    outG = base * 0.96f + spec * 0.98f
+                    outB = base * 1.06f + spec * 1.02f
+                }
+                VehicleColorOption.WHITE -> {
+                    val base = 0.40f + 0.56f * normL.pow(0.80f)
+                    outR = base * 0.99f
+                    outG = base * 0.995f
+                    outB = base * 1.01f
+                }
+                VehicleColorOption.GREY -> {
+                    val base = 0.14f + 0.43f * normL.pow(1.42f)
+                    val spec = 0.18f * smoothstep(0.75f, 0.98f, normL).pow(2.0f)
+                    outR = base * 0.93f + spec
+                    outG = base * 0.97f + spec
+                    outB = base * 1.05f + spec
+                }
+                VehicleColorOption.SILVER -> {
+                    val base = 0.28f + 0.58f * normL.pow(1.14f)
+                    val spec = 0.13f * smoothstep(0.78f, 0.98f, normL).pow(1.8f)
+                    outR = base * 0.95f + spec
+                    outG = base * 0.98f + spec
+                    outB = base * 1.03f + spec
+                }
+                VehicleColorOption.SAND -> {
+                    val base = 0.24f + 0.56f * normL.pow(1.12f)
+                    val spec = 0.11f * smoothstep(0.80f, 0.98f, normL).pow(2.0f)
+                    outR = base * 1.09f + spec
+                    outG = base * 0.98f + spec
+                    outB = base * 0.79f + spec
+                }
+                VehicleColorOption.BLUE -> {
+                    val base = 0.08f + 0.49f * normL.pow(1.36f)
+                    val spec = 0.27f * smoothstep(0.75f, 0.98f, normL).pow(2.1f)
+                    outR = base * 0.22f + spec * 0.88f
+                    outG = base * 0.44f + spec * 0.94f
+                    outB = base * 0.94f + spec
+                }
+                VehicleColorOption.RED -> {
+                    val base = 0.08f + 0.54f * normL.pow(1.34f)
+                    val spec = 0.26f * smoothstep(0.75f, 0.98f, normL).pow(2.1f)
+                    outR = base * 0.94f + spec
+                    outG = base * 0.16f + spec * 0.86f
+                    outB = base * 0.21f + spec * 0.88f
+                }
+            }
+
+            val finalR = ((rf * (1f - mask) + outR.coerceIn(0f, 1f) * mask) * 255f).roundToInt().coerceIn(0, 255)
+            val finalG = ((gf * (1f - mask) + outG.coerceIn(0f, 1f) * mask) * 255f).roundToInt().coerceIn(0, 255)
+            val finalB = ((bf * (1f - mask) + outB.coerceIn(0f, 1f) * mask) * 255f).roundToInt().coerceIn(0, 255)
+            pixels[i] = (a shl 24) or (finalR shl 16) or (finalG shl 8) or finalB
+        }
+
+        bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+    }
+
+    private fun computeHueDegrees(r: Float, g: Float, b: Float, maxC: Float, chroma: Float): Float {
+        if (chroma <= 0.0001f) return 0f
+        val h = when (maxC) {
+            r -> ((g - b) / chroma) % 6f
+            g -> ((b - r) / chroma) + 2f
+            else -> ((r - g) / chroma) + 4f
+        } * 60f
+        return if (h < 0f) h + 360f else h
     }
 }

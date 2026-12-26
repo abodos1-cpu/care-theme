@@ -1,7 +1,8 @@
 {
-  "version": 2,
+  "version": 3,
   "updated_at": "2026-12-26",
   "repository": "abodos1-cpu/care-theme",
+  "supported_colors": ["black", "white", "grey", "silver", "sand", "blue", "red"],
   "models": {
     "toyota_yaris_2008": {
       "white": {
@@ -31,6 +32,13 @@
       }
     },
     "toyota_prado_2025": {
+      "white": {
+        "front": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_prado_2025/white/front.jpg",
+        "front_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_prado_2025/white/front_side.jpg",
+        "side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_prado_2025/white/side.jpg",
+        "rear_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_prado_2025/white/rear_side.jpg",
+        "rear": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_prado_2025/white/rear.jpg"
+      },
       "sand": {
         "front": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_prado_2025/sand/front.jpg",
         "front_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/toyota_prado_2025/sand/front_side.jpg",
@@ -67,6 +75,13 @@
       }
     },
     "tank_300_2025": {
+      "white": {
+        "front": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/tank_300_2025/white/front.jpg",
+        "front_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/tank_300_2025/white/front_side.jpg",
+        "side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/tank_300_2025/white/side.jpg",
+        "rear_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/tank_300_2025/white/rear_side.jpg",
+        "rear": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/tank_300_2025/white/rear.jpg"
+      },
       "grey": {
         "front": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/tank_300_2025/grey/front.jpg",
         "front_side": "https://raw.githubusercontent.com/abodos1-cpu/care-theme/main/cars/tank_300_2025/grey/front_side.jpg",

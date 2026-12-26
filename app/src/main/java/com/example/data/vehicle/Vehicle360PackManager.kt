@@ -138,6 +138,12 @@ data class DeviceAssignedVehicleSpec(
     val angleUrls: Map<VehicleAngleKey, String>
 )
 
+internal data class CatalogResolvedPack(
+    val angleUrls: Map<VehicleAngleKey, String>,
+    val sourceColor: VehicleColorOption,
+    val isExactColorMatch: Boolean
+)
+
 /**
  * Hybrid On-Demand 360° Vehicle Pack Manager & Permanent Offline Cache.
  *
@@ -393,34 +399,96 @@ object Vehicle360PackManager {
             runCatching { File(dir, ANCHOR_REF_FILE).delete() }
         }
 
-        // Step 1: Check free GitHub 360° repository (device assignment -> exact model+color -> smart generation/color fallback)
+        // Step 0: For bundled offline models (Haval H9 & Prado) in any non-bundled color (silver/sand/blue/red),
+        // synthesize a studio-clean 5-angle color pack locally in <1s from the bundled Pearl White master!
+        if (model.isBundledOffline && !color.isBundledCoreColor) {
+            val bundledRecolored = buildRecoloredPackFromBundledWhiteMaster(
+                context = context,
+                dir = dir,
+                model = model,
+                targetColor = color,
+                onProgress = onProgress
+            )
+            if (bundledRecolored) {
+                runCatching { File(dir, AI_MARKER_FILE).delete() }
+                runCatching { File(dir, ANCHOR_REF_FILE).delete() }
+                bumpRevision()
+                resolveCachedPack(context, model.id, color.id)?.let { return@withContext it }
+            }
+        }
+
+        // Step 1: Check free GitHub 360° repository (device assignment -> exact model+color -> smart generation/color + studio recolor)
         onProgress(
             VehiclePackUiState.Working(
                 modelId = model.id,
                 colorId = color.id,
                 stepIndex = 0,
                 totalSteps = 10,
-                statusAr = "جاري فحص المستودع المجاني لـ ${model.shortTitleAr}...",
+                statusAr = "جاري فحص المستودع المجاني لـ ${model.shortTitleAr} (${color.labelAr})...",
                 isAiTask = false,
                 stageIndex = 1
             )
         )
 
-        val remoteUrls = fetchCloudCatalogAngleUrls(
+        val resolvedCatalog = fetchCloudCatalogResolvedPack(
             model = model,
             colorId = color.id,
             deviceId = deviceId,
             forceRefresh = forceRedownload
         )
-        if (remoteUrls != null && remoteUrls.size == 5) {
-            val downloadedOk = downloadRemoteAnglesToCache(
+        if (resolvedCatalog != null && resolvedCatalog.angleUrls.size == 5) {
+            val needsRecolor = !resolvedCatalog.isExactColorMatch && resolvedCatalog.sourceColor != color
+            // Fast offline path: if the master studio color is already cached on disk, recolor locally (0 network!)
+            val localMaster = if (needsRecolor && !forceRedownload) {
+                resolveCachedPack(context, model.id, resolvedCatalog.sourceColor.id)
+            } else {
+                null
+            }
+            val preparedOk = if (localMaster != null) {
+                buildRecoloredPackFromLocalMaster(
+                    dir = dir,
+                    model = model,
+                    sourcePack = localMaster,
+                    sourceColor = resolvedCatalog.sourceColor,
+                    targetColor = color,
+                    onProgress = onProgress
+                )
+            } else {
+                downloadRemoteAnglesToCache(
+                    dir = dir,
+                    model = model,
+                    color = color,
+                    angleUrls = resolvedCatalog.angleUrls,
+                    recolorFrom = if (needsRecolor) resolvedCatalog.sourceColor else null,
+                    onProgress = onProgress
+                )
+            }
+            if (preparedOk) {
+                runCatching { File(dir, AI_MARKER_FILE).delete() }
+                runCatching { File(dir, ANCHOR_REF_FILE).delete() }
+                bumpRevision()
+                resolveCachedPack(context, model.id, color.id)?.let { return@withContext it }
+            }
+        }
+
+        // Offline fallback: if any color of this model was already downloaded previously (e.g. white),
+        // allow instant offline recoloring to any of the 7 colors even without internet!
+        val anyLocalMaster = if (!forceRedownload) {
+            findBestLocalMasterPackForRecolor(context, model.id, excludeColor = color)
+        } else {
+            null
+        }
+        if (anyLocalMaster != null) {
+            val (masterColor, masterPack) = anyLocalMaster
+            val localOk = buildRecoloredPackFromLocalMaster(
                 dir = dir,
                 model = model,
-                color = color,
-                angleUrls = remoteUrls,
+                sourcePack = masterPack,
+                sourceColor = masterColor,
+                targetColor = color,
                 onProgress = onProgress
             )
-            if (downloadedOk) {
+            if (localOk) {
                 runCatching { File(dir, AI_MARKER_FILE).delete() }
                 runCatching { File(dir, ANCHOR_REF_FILE).delete() }
                 bumpRevision()
@@ -816,22 +884,33 @@ object Vehicle360PackManager {
         }.getOrNull()
     }
 
-    private fun pickBestColorFromModelObj(
+    private fun pickBestColorFromModelObjWithKey(
         modelObj: JSONObject,
         requestedColorId: String
-    ): Map<VehicleAngleKey, String>? {
-        extractAngleMap(modelObj.optJSONObject(requestedColorId))?.let { return it }
-        val preferredOrder = listOf("white", "silver", "black", "grey", "sand", "blue", "red")
+    ): Pair<String, Map<VehicleAngleKey, String>>? {
+        extractAngleMap(modelObj.optJSONObject(requestedColorId))?.let {
+            return requestedColorId to it
+        }
+        // Prefer Pearl White first because it produces the cleanest metallic recolor to all 7 colors
+        val preferredOrder = listOf("white", "silver", "sand", "grey", "black", "blue", "red")
         for (fallbackColor in preferredOrder) {
-            extractAngleMap(modelObj.optJSONObject(fallbackColor))?.let { return it }
+            extractAngleMap(modelObj.optJSONObject(fallbackColor))?.let {
+                return fallbackColor to it
+            }
         }
         val keys = modelObj.keys()
         while (keys.hasNext()) {
             val k = keys.next()
-            extractAngleMap(modelObj.optJSONObject(k))?.let { return it }
+            extractAngleMap(modelObj.optJSONObject(k))?.let { return k to it }
         }
         return null
     }
+
+    private fun pickBestColorFromModelObj(
+        modelObj: JSONObject,
+        requestedColorId: String
+    ): Map<VehicleAngleKey, String>? =
+        pickBestColorFromModelObjWithKey(modelObj, requestedColorId)?.second
 
     private fun normalizeCatalogSlug(raw: String): String =
         raw.trim().lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "_").trim('_')
@@ -844,7 +923,25 @@ object Vehicle360PackManager {
         modelEn: String = "",
         studioYear: Int? = null,
         deviceId: String? = null
-    ): Map<VehicleAngleKey, String>? {
+    ): Map<VehicleAngleKey, String>? = parseCatalogResolvedPack(
+        rawJson = rawJson,
+        modelId = modelId,
+        colorId = colorId,
+        makeEn = makeEn,
+        modelEn = modelEn,
+        studioYear = studioYear,
+        deviceId = deviceId
+    )?.angleUrls
+
+    internal fun parseCatalogResolvedPack(
+        rawJson: String,
+        modelId: String,
+        colorId: String,
+        makeEn: String = "",
+        modelEn: String = "",
+        studioYear: Int? = null,
+        deviceId: String? = null
+    ): CatalogResolvedPack? {
         return runCatching {
             val root = JSONObject(rawJson)
             val normalizedColor = colorId.trim().lowercase(Locale.US)
@@ -857,7 +954,12 @@ object Vehicle360PackManager {
                             modelId.removePrefix("vin_").equals(assignment.modelId, ignoreCase = true)
                         )
                 ) {
-                    return@runCatching assignment.angleUrls
+                    val assignedColor = VehicleColorOption.fromId(assignment.colorId)
+                    return@runCatching CatalogResolvedPack(
+                        angleUrls = assignment.angleUrls,
+                        sourceColor = assignedColor,
+                        isExactColorMatch = assignment.colorId.equals(normalizedColor, ignoreCase = true)
+                    )
                 }
             }
 
@@ -881,13 +983,25 @@ object Vehicle360PackManager {
             // Tier 2 & 3: Exact color match across candidate keys
             for (key in candidateKeys) {
                 val modelObj = modelsObj.optJSONObject(key) ?: continue
-                extractAngleMap(modelObj.optJSONObject(normalizedColor))?.let { return@runCatching it }
+                extractAngleMap(modelObj.optJSONObject(normalizedColor))?.let {
+                    return@runCatching CatalogResolvedPack(
+                        angleUrls = it,
+                        sourceColor = VehicleColorOption.fromId(normalizedColor),
+                        isExactColorMatch = true
+                    )
+                }
             }
 
-            // Tier 4: Same model key with best available studio color (zero-cost instant match)
+            // Tier 4: Same model key with best studio master color (auto-recolored into requested color)
             for (key in candidateKeys) {
                 val modelObj = modelsObj.optJSONObject(key) ?: continue
-                pickBestColorFromModelObj(modelObj, normalizedColor)?.let { return@runCatching it }
+                pickBestColorFromModelObjWithKey(modelObj, normalizedColor)?.let { (matchedColorKey, urls) ->
+                    return@runCatching CatalogResolvedPack(
+                        angleUrls = urls,
+                        sourceColor = VehicleColorOption.fromId(matchedColorKey),
+                        isExactColorMatch = matchedColorKey.equals(normalizedColor, ignoreCase = true)
+                    )
+                }
             }
 
             // Tier 5: Same make+model prefix match in catalog (e.g. toyota_yaris_2009 -> toyota_yaris_2008)
@@ -918,7 +1032,13 @@ object Vehicle360PackManager {
                 if (bestKey != null) {
                     val matchedObj = modelsObj.optJSONObject(bestKey)
                     if (matchedObj != null) {
-                        pickBestColorFromModelObj(matchedObj, normalizedColor)?.let { return@runCatching it }
+                        pickBestColorFromModelObjWithKey(matchedObj, normalizedColor)?.let { (matchedColorKey, urls) ->
+                            return@runCatching CatalogResolvedPack(
+                                angleUrls = urls,
+                                sourceColor = VehicleColorOption.fromId(matchedColorKey),
+                                isExactColorMatch = matchedColorKey.equals(normalizedColor, ignoreCase = true)
+                            )
+                        }
                     }
                 }
             }
@@ -979,14 +1099,14 @@ object Vehicle360PackManager {
         return false
     }
 
-    private fun fetchCloudCatalogAngleUrls(
+    private fun fetchCloudCatalogResolvedPack(
         model: VehicleModelSpec,
         colorId: String,
         deviceId: String? = null,
         forceRefresh: Boolean = false
-    ): Map<VehicleAngleKey, String>? {
+    ): CatalogResolvedPack? {
         val raw = fetchRawCatalogJson(forceRefresh = forceRefresh) ?: return null
-        return parseCatalogAngleUrls(
+        return parseCatalogResolvedPack(
             rawJson = raw,
             modelId = model.id,
             colorId = colorId,
@@ -995,6 +1115,123 @@ object Vehicle360PackManager {
             studioYear = model.studioYear,
             deviceId = deviceId
         )
+    }
+
+    private fun findBestLocalMasterPackForRecolor(
+        context: Context,
+        modelId: String,
+        excludeColor: VehicleColorOption
+    ): Pair<VehicleColorOption, CachedVehiclePackFiles>? {
+        val priority = listOf(
+            VehicleColorOption.WHITE,
+            VehicleColorOption.SILVER,
+            VehicleColorOption.SAND,
+            VehicleColorOption.GREY,
+            VehicleColorOption.BLACK,
+            VehicleColorOption.BLUE,
+            VehicleColorOption.RED
+        )
+        for (candidate in priority) {
+            if (candidate == excludeColor) continue
+            val cached = resolveCachedPack(context, modelId, candidate.id)
+            if (cached != null) return candidate to cached
+        }
+        return null
+    }
+
+    private fun buildRecoloredPackFromBundledWhiteMaster(
+        context: Context,
+        dir: File,
+        model: VehicleModelSpec,
+        targetColor: VehicleColorOption,
+        onProgress: (VehiclePackUiState.Working) -> Unit
+    ): Boolean {
+        val drawables = resolveVehicleTurntableDrawables(model.id, VehicleColorOption.WHITE)
+        val entries = VehicleAngleKey.entries
+        for ((index, angle) in entries.withIndex()) {
+            val resId = when (angle) {
+                VehicleAngleKey.FRONT -> drawables.front
+                VehicleAngleKey.FRONT_SIDE -> drawables.frontSide
+                VehicleAngleKey.SIDE -> drawables.side
+                VehicleAngleKey.REAR_SIDE -> drawables.rearSide
+                VehicleAngleKey.REAR -> drawables.rear
+            }
+            onProgress(
+                VehiclePackUiState.Working(
+                    modelId = model.id,
+                    colorId = targetColor.id,
+                    stepIndex = index,
+                    totalSteps = entries.size,
+                    statusAr = "جاري تجهيز لون ${targetColor.labelAr} (${index + 1}/5): ${angle.labelAr}...",
+                    isAiTask = false,
+                    stageIndex = 2,
+                    completedAngles = index
+                )
+            )
+            val ok = runCatching {
+                val rawBmp = BitmapFactory.decodeResource(context.resources, resId)
+                    ?: return@runCatching false
+                val recolored = VehicleFrameProcessor.recolorVehicleBodyPaint(
+                    source = rawBmp,
+                    sourceColor = VehicleColorOption.WHITE,
+                    targetColor = targetColor
+                )
+                val saved = VehicleFrameProcessor.saveBitmapAsWebP(
+                    bitmap = recolored,
+                    targetFile = File(dir, angle.fileName),
+                    quality = 90
+                )
+                if (rawBmp !== recolored) rawBmp.recycle()
+                recolored.recycle()
+                saved
+            }.getOrDefault(false)
+            if (!ok) return false
+        }
+        return true
+    }
+
+    private fun buildRecoloredPackFromLocalMaster(
+        dir: File,
+        model: VehicleModelSpec,
+        sourcePack: CachedVehiclePackFiles,
+        sourceColor: VehicleColorOption,
+        targetColor: VehicleColorOption,
+        onProgress: (VehiclePackUiState.Working) -> Unit
+    ): Boolean {
+        val entries = VehicleAngleKey.entries
+        for ((index, angle) in entries.withIndex()) {
+            onProgress(
+                VehiclePackUiState.Working(
+                    modelId = model.id,
+                    colorId = targetColor.id,
+                    stepIndex = index,
+                    totalSteps = entries.size,
+                    statusAr = "جاري تجهيز لون ${targetColor.labelAr} (${index + 1}/5): ${angle.labelAr}...",
+                    isAiTask = false,
+                    stageIndex = 2,
+                    completedAngles = index
+                )
+            )
+            val ok = runCatching {
+                val rawBmp = BitmapFactory.decodeFile(sourcePack.fileFor(angle).absolutePath)
+                    ?: return@runCatching false
+                val recolored = VehicleFrameProcessor.recolorVehicleBodyPaint(
+                    source = rawBmp,
+                    sourceColor = sourceColor,
+                    targetColor = targetColor
+                )
+                val saved = VehicleFrameProcessor.saveBitmapAsWebP(
+                    bitmap = recolored,
+                    targetFile = File(dir, angle.fileName),
+                    quality = 90
+                )
+                if (rawBmp !== recolored) rawBmp.recycle()
+                recolored.recycle()
+                saved
+            }.getOrDefault(false)
+            if (!ok) return false
+        }
+        return true
     }
 
     suspend fun downloadDeviceAssignedVehiclePack(
@@ -1022,6 +1259,7 @@ object Vehicle360PackManager {
             model = resolvedCatalogModel,
             color = color,
             angleUrls = assignment.angleUrls,
+            recolorFrom = null,
             onProgress = onProgress
         )
         if (!ok) {
@@ -1039,19 +1277,27 @@ object Vehicle360PackManager {
         model: VehicleModelSpec,
         color: VehicleColorOption,
         angleUrls: Map<VehicleAngleKey, String>,
+        recolorFrom: VehicleColorOption? = null,
         onProgress: (VehiclePackUiState.Working) -> Unit
     ): Boolean {
         val entries = VehicleAngleKey.entries
         for ((index, angle) in entries.withIndex()) {
             val url = angleUrls[angle] ?: return false
+            val actionLabel = if (recolorFrom != null && recolorFrom != color) {
+                "جاري تحميل وتلوين ${color.labelAr} (${index + 1}/5): ${angle.labelAr}..."
+            } else {
+                "جاري تحميل صور الاستوديو (${index + 1}/5): ${angle.labelAr}..."
+            }
             onProgress(
                 VehiclePackUiState.Working(
                     modelId = model.id,
                     colorId = color.id,
                     stepIndex = index,
                     totalSteps = entries.size,
-                    statusAr = "جاري تحميل صور الاستوديو (${index + 1}/5): ${angle.labelAr}...",
-                    isAiTask = false
+                    statusAr = actionLabel,
+                    isAiTask = false,
+                    stageIndex = if (recolorFrom != null) 2 else 1,
+                    completedAngles = index
                 )
             )
             val ok = runCatching {
@@ -1070,7 +1316,9 @@ object Vehicle360PackManager {
                     val normalized = VehicleFrameProcessor.normalizeStudioFrame(
                         source = rawBmp,
                         applyClarityPolish = true,
-                        angle = angle
+                        angle = angle,
+                        recolorFrom = recolorFrom,
+                        recolorTo = if (recolorFrom != null) color else null
                     )
                     val saved = VehicleFrameProcessor.saveBitmapAsWebP(
                         bitmap = normalized,
