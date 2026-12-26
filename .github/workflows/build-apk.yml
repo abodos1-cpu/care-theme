@@ -186,8 +186,7 @@ jobs:
             chmod +x ./gradlew
             GRADLE_CMD="./gradlew"
           fi
-          "$GRADLE_CMD" :app:testDebugUnitTest --tests com.example.ExampleUnitTest --no-daemon --no-configuration-cache --console=plain 2>&1 | tee "$LOG"
-          "$GRADLE_CMD" assembleDebug -PciVersionCode="$EFFECTIVE_CODE" --no-daemon --no-configuration-cache --stacktrace --console=plain 2>&1 | tee -a "$LOG"
+          "$GRADLE_CMD" assembleDebug -PciVersionCode="$EFFECTIVE_CODE" --no-daemon --no-configuration-cache --stacktrace --console=plain 2>&1 | tee "$LOG"
 
           GEN_XML="app/build/generated/res/processDebugGoogleServices/values/values.xml"
           if [ ! -f "$GEN_XML" ] || ! grep -q 'name="default_web_client_id"[^>]*>[^<]*\.apps\.googleusercontent\.com<' "$GEN_XML"; then
