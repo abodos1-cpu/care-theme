@@ -71,6 +71,21 @@ private val appCheckLock = Any()
 @Volatile
 private var appCheckInstalled = false
 
+@Volatile
+private var forceNextTokenRefresh = false
+
+@Volatile
+private var activeProviderTag: String = "NONE"
+
+@Volatile
+private var lastAppCheckErrorDetail: String? = null
+
+fun getLastAppCheckDiagnostic(): String? {
+    val err = lastAppCheckErrorDetail?.trim().orEmpty()
+    if (err.isBlank()) return null
+    return "$activeProviderTag: ${err.take(120)}"
+}
+
 fun configureAppCheck(context: Context, intent: Intent?) = synchronized(appCheckLock) {
     try {
         val appContext = context.applicationContext
@@ -107,6 +122,7 @@ fun configureAppCheck(context: Context, intent: Intent?) = synchronized(appCheck
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     DebugAppCheckProviderFactory.getInstance()
                 )
+                activeProviderTag = "DEBUG_INTENT"
                 appCheckInstalled = true
                 Log.d(TAG, "DebugAppCheckProviderFactory installed with registered intent token.")
             }
@@ -117,6 +133,7 @@ fun configureAppCheck(context: Context, intent: Intent?) = synchronized(appCheck
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         DebugAppCheckProviderFactory.getInstance()
                     )
+                    activeProviderTag = "DEBUG_USER"
                     appCheckInstalled = true
                     triggerAsyncTokenWarmup()
                     Log.d(TAG, "DebugAppCheckProviderFactory installed with user-activated sideload token.")
@@ -128,6 +145,7 @@ fun configureAppCheck(context: Context, intent: Intent?) = synchronized(appCheck
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         DebugAppCheckProviderFactory.getInstance()
                     )
+                    activeProviderTag = "DEBUG_CACHED"
                     appCheckInstalled = true
                     Log.d(TAG, "DebugAppCheckProviderFactory installed with cached registered token.")
                 }
@@ -138,6 +156,7 @@ fun configureAppCheck(context: Context, intent: Intent?) = synchronized(appCheck
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                     )
+                    activeProviderTag = "RECAPTCHA"
                     appCheckInstalled = true
                     triggerAsyncTokenWarmup()
                     Log.d(TAG, "RecaptchaAppCheckProviderFactory installed for real-device attestation.")
@@ -150,6 +169,7 @@ fun configureAppCheck(context: Context, intent: Intent?) = synchronized(appCheck
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         DebugAppCheckProviderFactory.getInstance()
                     )
+                    activeProviderTag = "DEBUG_FALLBACK"
                     appCheckInstalled = true
                 }
             }
@@ -175,13 +195,31 @@ private fun persistDebugSecretSynchronously(appContext: Context, secretToken: St
         .commit()
 }
 
-private fun triggerAsyncTokenWarmup() {
+private fun triggerAsyncTokenWarmup(forceRefresh: Boolean = false) {
     runCatching {
         FirebaseAppCheck.getInstance()
-            .getAppCheckToken(false)
-            .addOnFailureListener { err ->
-                Log.w(TAG, "Background App Check token warmup failed: ${err.message}")
+            .getAppCheckToken(forceRefresh)
+            .addOnSuccessListener {
+                lastAppCheckErrorDetail = null
             }
+            .addOnFailureListener { err ->
+                lastAppCheckErrorDetail = err.localizedMessage ?: err.javaClass.simpleName
+                Log.w(TAG, "Background App Check token warmup failed ($activeProviderTag): ${err.message}")
+            }
+    }
+}
+
+/**
+ * Returns the direct Firebase Console App Check Apps URL for the active Firebase project so
+ * users sideloading outside Google Play can register their device debug token in one tap.
+ */
+fun getFirebaseAppCheckAppsConsoleUrl(): String {
+    val projectId = runCatching { FirebaseApp.getInstance().options.projectId?.trim().orEmpty() }
+        .getOrDefault("")
+    return if (projectId.isNotBlank()) {
+        "https://console.firebase.google.com/project/$projectId/appcheck/apps"
+    } else {
+        "https://console.firebase.google.com/"
     }
 }
 
@@ -231,8 +269,11 @@ fun activateUserAppCheckDebugToken(context: Context, rawToken: String): Boolean 
         FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
             DebugAppCheckProviderFactory.getInstance()
         )
+        activeProviderTag = "DEBUG_USER"
+        lastAppCheckErrorDetail = null
         appCheckInstalled = true
-        triggerAsyncTokenWarmup()
+        forceNextTokenRefresh = true
+        triggerAsyncTokenWarmup(forceRefresh = true)
         Log.d(TAG, "Activated user-provided App Check debug token immediately.")
         true
     }.getOrElse { e ->
@@ -254,8 +295,11 @@ fun resetToAutomaticRecaptchaAppCheck(context: Context) = synchronized(appCheckL
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                 RecaptchaAppCheckProviderFactory.getInstance(siteKey)
             )
+            activeProviderTag = "RECAPTCHA"
+            lastAppCheckErrorDetail = null
             appCheckInstalled = true
-            triggerAsyncTokenWarmup()
+            forceNextTokenRefresh = true
+            triggerAsyncTokenWarmup(forceRefresh = true)
         }
     }
 }
@@ -264,12 +308,19 @@ fun resetToAutomaticRecaptchaAppCheck(context: Context) = synchronized(appCheckL
  * Safely warms or refreshes an App Check token before AI generation retries.
  */
 suspend fun warmOrRefreshAppCheckToken(forceRefresh: Boolean = false): Boolean {
+    val shouldForce = forceRefresh || forceNextTokenRefresh
+    forceNextTokenRefresh = false
     return runCatching {
         withTimeoutOrNull(8_000L) {
             val tokenResult = FirebaseAppCheck.getInstance()
-                .getAppCheckToken(forceRefresh)
+                .getAppCheckToken(shouldForce)
                 .await()
-            tokenResult.token.isNotBlank()
+            val ok = tokenResult.token.isNotBlank()
+            if (ok) lastAppCheckErrorDetail = null
+            ok
         } ?: false
+    }.onFailure { err ->
+        lastAppCheckErrorDetail = err.localizedMessage ?: err.javaClass.simpleName
+        Log.w(TAG, "App Check token fetch failed ($activeProviderTag): ${err.message}")
     }.getOrDefault(false)
 }

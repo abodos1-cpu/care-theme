@@ -2,6 +2,7 @@ package com.example.data.vehicle
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.data.advisor.getLastAppCheckDiagnostic
 import com.example.data.advisor.warmOrRefreshAppCheckToken
 import com.example.data.preferences.VehicleColorOption
 import com.example.data.preferences.VehicleModelSpec
@@ -333,8 +334,13 @@ object VehicleAiImageEnhancer {
         val shortDetail = raw.take(110)
         return when {
             isAppCheckError(e) -> {
-                val detailSuffix = if (shortDetail.isNotBlank()) " ($shortDetail)" else ""
-                "تعذر التحقق الأمني (App Check) أثناء $actionLabelAr لأن النسخة مثبّتة من خارج Google Play — فعّل رمز الجهاز بالأسفل لإصلاحه فوراً$detailSuffix"
+                val diag = getLastAppCheckDiagnostic()
+                val techDetail = listOfNotNull(
+                    diag?.takeIf { it.isNotBlank() },
+                    shortDetail.takeIf { it.isNotBlank() }
+                ).distinct().joinToString(" | ").take(140)
+                val detailSuffix = if (techDetail.isNotBlank()) " ($techDetail)" else ""
+                "تعذر التحقق الأمني (App Check) أثناء $actionLabelAr. تأكد من ضبط التاريخ والوقت تلقائياً وتفعيل reCAPTCHA Enterprise في Firebase ثم أعد المحاولة$detailSuffix"
             }
             lower.contains("no image") -> {
                 "لم يُعد النموذج صورة صالحة لـ $actionLabelAr. اضغط إعادة المحاولة للاستكمال."

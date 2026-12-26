@@ -3,7 +3,9 @@ package com.example.ui.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -34,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -75,6 +78,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.data.advisor.activateUserAppCheckDebugToken
+import com.example.data.advisor.getFirebaseAppCheckAppsConsoleUrl
 import com.example.data.advisor.getOrCreateLocalDeviceDebugToken
 import com.example.data.advisor.hasUserActivatedAppCheckDebugToken
 import com.example.data.advisor.resetToAutomaticRecaptchaAppCheck
@@ -90,6 +94,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -929,6 +934,7 @@ private fun Vehicle360PreviewAndPipelineStage(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        val isAppCheckErrorOnThis = isErrorOnThis && (packUiState as? VehiclePackUiState.Error)?.isAppCheckError == true
         val stageSurfaceModifier = when {
             fillAvailableHeight -> Modifier
                 .fillMaxWidth()
@@ -937,6 +943,9 @@ private fun Vehicle360PreviewAndPipelineStage(
             isOfflineReady && !isWorkingOnThis -> Modifier
                 .fillMaxWidth()
                 .height(236.dp)
+            isAppCheckErrorOnThis -> Modifier
+                .fillMaxWidth()
+                .wrapContentHeight()
             else -> Modifier
                 .fillMaxWidth()
                 .heightIn(min = 196.dp)
@@ -1172,7 +1181,10 @@ private fun Vehicle360PreviewAndPipelineStage(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 16.dp),
+                                .padding(
+                                    horizontal = 14.dp,
+                                    vertical = if (isAppCheckErrorOnThis) 10.dp else 16.dp
+                                ),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -1194,41 +1206,43 @@ private fun Vehicle360PreviewAndPipelineStage(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "سيتم توليد 5 زوايا 360° مخصصة لسيارتك وتنقيتها من الشوائب ومحاذاة الكفرات تلقائياً ثم عرضها هنا للمعاينة قبل الحفظ.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Button(
-                                onClick = onGenerateNow,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = accentColor,
-                                    contentColor = ObsidianBlack
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("download_vehicle_360_pack_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = ObsidianBlack,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
+                            if (!isAppCheckErrorOnThis) {
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "توليد وتنقية 360° الآن ✨",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = ObsidianBlack,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = "سيتم توليد 5 زوايا 360° مخصصة لسيارتك وتنقيتها من الشوائب ومحاذاة الكفرات تلقائياً ثم عرضها هنا للمعاينة قبل الحفظ.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                    textAlign = TextAlign.Center
                                 )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Button(
+                                    onClick = onGenerateNow,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = accentColor,
+                                        contentColor = ObsidianBlack
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("download_vehicle_360_pack_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = ObsidianBlack,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "توليد وتنقية 360° الآن ✨",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = ObsidianBlack,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -1396,42 +1410,69 @@ private fun Vehicle360PreviewAndPipelineStage(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    if (!err.isAppCheckError) {
-                        OutlinedButton(
-                            onClick = onGenerateNow,
-                            border = BorderStroke(1.dp, StatusCritical.copy(alpha = 0.65f)),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("retry_vehicle_pack_generation_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = null,
-                                tint = StatusCritical,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "إعادة المحاولة والاستكمال من آخر زاوية",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                    OutlinedButton(
+                        onClick = onGenerateNow,
+                        border = BorderStroke(1.dp, StatusCritical.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("retry_vehicle_pack_generation_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = StatusCritical,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "إعادة المحاولة والاستكمال من آخر زاوية",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
 
             if (err.isAppCheckError) {
-                SideloadAppCheckRepairCard(
-                    context = stageContext,
-                    accentColor = accentColor,
-                    onActivatedAndRetry = onGenerateNow
-                )
+                var showDeveloperAppCheckTools by remember(model.id, color.id) { mutableStateOf(false) }
+                TextButton(
+                    onClick = { showDeveloperAppCheckTools = !showDeveloperAppCheckTools },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("toggle_developer_appcheck_tools_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (showDeveloperAppCheckTools) {
+                            "إخفاء خيارات المطور (رمز اختبار الجهاز)"
+                        } else {
+                            "خيارات المطور: تفعيل رمز اختبار لهذا الجهاز"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (showDeveloperAppCheckTools) {
+                    SideloadAppCheckRepairCard(
+                        context = stageContext,
+                        accentColor = accentColor,
+                        onActivatedAndRetry = onGenerateNow
+                    )
+                }
             }
         } else if (isSuccessOnThis) {
             val ok = packUiState as VehiclePackUiState.Success
@@ -1505,35 +1546,42 @@ private fun SideloadAppCheckRepairCard(
                 )
             }
             Text(
-                text = "انسخ الرمز أدناه وأضفه مرة واحدة في Firebase Console ← App Check ← Apps ← Manage debug tokens، ثم اضغط تفعيل وإعادة التوليد:",
+                text = "١) انسخ الرمز وافتح Firebase ← اضغط التطبيق ← (⋮) ← Manage debug tokens ← أضفه واحفظه.\n٢) ارجع هنا واضغط «تفعيل وإعادة التوليد الآن»:",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextSecondary
             )
-            OutlinedTextField(
-                value = tokenInput,
-                onValueChange = {
-                    tokenInput = it.trim()
-                    helperFeedback = null
-                },
-                singleLine = true,
-                placeholder = {
-                    Text(
-                        text = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary
-                    )
-                },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accentColor,
-                    unfocusedBorderColor = CockpitOutline,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary
-                ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("appcheck_debug_token_input")
-            )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                OutlinedTextField(
+                    value = tokenInput,
+                    onValueChange = {
+                        tokenInput = it.trim()
+                        helperFeedback = null
+                    },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    placeholder = {
+                        Text(
+                            text = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = TextSecondary
+                        )
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accentColor,
+                        unfocusedBorderColor = CockpitOutline,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("appcheck_debug_token_input")
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1547,8 +1595,9 @@ private fun SideloadAppCheckRepairCard(
                     },
                     border = BorderStroke(1.dp, CockpitOutline),
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier
+                        .weight(1f)
                         .heightIn(min = 48.dp)
                         .testTag("copy_appcheck_debug_token_button")
                 ) {
@@ -1560,44 +1609,89 @@ private fun SideloadAppCheckRepairCard(
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "نسخ",
+                        text = "نسخ الرمز",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = TextPrimary,
                         maxLines = 1,
                         softWrap = false
                     )
                 }
-                Button(
+                OutlinedButton(
                     onClick = {
-                        val ok = activateUserAppCheckDebugToken(context, tokenInput)
-                        if (ok) {
-                            alreadyActive = true
-                            helperFeedback = null
-                            Toast.makeText(context, "تم تفعيل الرمز — جاري توليد 360° الآن ✓", Toast.LENGTH_SHORT).show()
-                            onActivatedAndRetry()
-                        } else {
-                            helperFeedback = "الرمز يجب أن يكون بصيغة UUID صحيحة (مثل: 12345678-1234-1234-1234-1234567890ab)."
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("AppCheckDebugToken", tokenInput))
+                        val url = getFirebaseAppCheckAppsConsoleUrl()
+                        runCatching {
+                            val browseIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(browseIntent)
+                            Toast.makeText(context, "تم نسخ الرمز وفتح صفحة Firebase App Check ✓", Toast.LENGTH_SHORT).show()
+                        }.onFailure {
+                            Toast.makeText(context, "افتح $url من المتصفح وألصق الرمز المنسوخ", Toast.LENGTH_LONG).show()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accentColor,
-                        contentColor = ObsidianBlack
-                    ),
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.65f)),
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
-                        .testTag("activate_appcheck_debug_token_button")
+                        .testTag("open_firebase_appcheck_console_button")
                 ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = "فتح Firebase Console",
+                        tint = accentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "تفعيل وإعادة التوليد الآن",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = ObsidianBlack,
+                        text = "فتح Firebase",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = accentColor,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = false
                     )
                 }
+            }
+            Button(
+                onClick = {
+                    val ok = activateUserAppCheckDebugToken(context, tokenInput)
+                    if (ok) {
+                        alreadyActive = true
+                        helperFeedback = null
+                        Toast.makeText(context, "تم تفعيل الرمز — جاري توليد 360° الآن ✓", Toast.LENGTH_SHORT).show()
+                        onActivatedAndRetry()
+                    } else {
+                        helperFeedback = "الرمز يجب أن يكون بصيغة UUID صحيحة (مثل: 12345678-1234-1234-1234-1234567890ab)."
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accentColor,
+                    contentColor = ObsidianBlack
+                ),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("activate_appcheck_debug_token_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = ObsidianBlack,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "تفعيل وإعادة التوليد الآن",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = ObsidianBlack,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             if (!helperFeedback.isNullOrBlank()) {
                 Text(
