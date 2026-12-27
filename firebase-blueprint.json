@@ -125,6 +125,51 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SupportRequest": {
+      "title": "SupportRequest",
+      "description": "Customer maintenance, bug report, or feature request ticket linked to their car head-unit Device ID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Requester Firebase Auth UID." },
+        "userEmail": { "type": "string", "description": "Requester Google email." },
+        "deviceId": { "type": "string", "description": "Car head-unit Device ID." },
+        "category": {
+          "type": "string",
+          "enum": ["bug", "maintenance", "feature", "general"],
+          "description": "Category of the support/maintenance ticket."
+        },
+        "title": { "type": "string", "description": "Short summary title of the issue or maintenance request." },
+        "description": { "type": "string", "description": "Detailed customer description." },
+        "vehicleContext": { "type": "string", "description": "Customer's current selected vehicle and model info." },
+        "appVersion": { "type": "string", "description": "Installed app version name." },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "in_progress", "resolved", "rejected"],
+          "description": "Admin triage workflow state."
+        },
+        "aiPriority": {
+          "type": "string",
+          "enum": ["urgent", "important", "normal"],
+          "description": "Optional priority classification assigned by owner or AI Secretary."
+        },
+        "adminNote": { "type": "string", "description": "Optional owner reply or resolution note." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp created via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "userEmail",
+        "deviceId",
+        "category",
+        "title",
+        "description",
+        "vehicleContext",
+        "appVersion",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -147,6 +192,10 @@
     "/vehicle_requests/{requestId}": {
       "schema": { "$ref": "#/entities/VehicleRequest" },
       "description": "Customer 360-degree vehicle image pack requests linked to car Device ID."
+    },
+    "/support_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/SupportRequest" },
+      "description": "Customer maintenance, bug, and feature support tickets triaged by the Owner AI Secretary."
     }
   }
 }

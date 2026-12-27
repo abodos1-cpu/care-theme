@@ -577,4 +577,92 @@ test("Vehicle requests: customer create/list/delete isolation and admin fulfillm
   await assertSucceeds(ownerDb.collection("vehicle_requests").doc(reqId).delete());
 });
 
+test("Support & maintenance requests: customer isolation and admin AI triage rules", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: ALICE_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: BOB_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const ownerDb = adminCtx(true).firestore();
+
+  const t0 = new Date(Date.now() - 4000);
+  const t1 = new Date(Date.now() - 1000);
+  const ticketId = "sup_maint_001";
+
+  const validSupportPayload = {
+    userId: ALICE_UID,
+    userEmail: ALICE_EMAIL,
+    deviceId: DEVICE_A,
+    category: "maintenance",
+    title: "تحديث خرائط GPS ومشكلة صوت",
+    description: "أحتاج فحص تأخير الخريطة على شاشة السيارة أثناء القيادة السريعة.",
+    vehicleContext: "تويوتا كامري 2025 (أبيض)",
+    appVersion: "4.0",
+    status: "pending",
+    createdAt: t0,
+    updatedAt: t0,
+  };
+
+  // Unauthenticated denied
+  await assertFails(unauthDb.collection("support_requests").doc(ticketId).set(validSupportPayload));
+  await assertFails(unauthDb.collection("support_requests").get());
+
+  // Customer cannot set aiPriority or self-resolve on create
+  await assertFails(
+    aliceDb.collection("support_requests").doc("sup_bad_priority").set({
+      ...validSupportPayload,
+      aiPriority: "urgent",
+    })
+  );
+  await assertFails(
+    aliceDb.collection("support_requests").doc("sup_bad_status").set({
+      ...validSupportPayload,
+      status: "resolved",
+    })
+  );
+
+  // Valid customer ticket succeeds
+  await assertSucceeds(
+    aliceDb.collection("support_requests").doc(ticketId).set(validSupportPayload)
+  );
+
+  // Scoped customer query succeeds; unfiltered list fails
+  await assertSucceeds(
+    aliceDb.collection("support_requests").where("userId", "==", ALICE_UID).get()
+  );
+  await assertFails(aliceDb.collection("support_requests").get());
+
+  // Cross-user Bob denied
+  await assertFails(bobDb.collection("support_requests").doc(ticketId).get());
+  await assertFails(bobDb.collection("support_requests").doc(ticketId).delete());
+
+  // Customer cannot self-update priority or status
+  await assertFails(
+    aliceDb.collection("support_requests").doc(ticketId).update({
+      status: "resolved",
+      updatedAt: t1,
+    })
+  );
+
+  // Owner admin can list all tickets and triage status + aiPriority + adminNote
+  await assertSucceeds(ownerDb.collection("support_requests").get());
+  await assertSucceeds(
+    ownerDb.collection("support_requests").doc(ticketId).update({
+      status: "resolved",
+      aiPriority: "urgent",
+      adminNote: "تمت معالجة المشكلة في التحديث القادم",
+      updatedAt: t1,
+    })
+  );
+
+  // Once resolved, customer cannot delete; admin can
+  await assertFails(aliceDb.collection("support_requests").doc(ticketId).delete());
+  await assertSucceeds(ownerDb.collection("support_requests").doc(ticketId).delete());
+});
+
+
 

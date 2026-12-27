@@ -56,6 +56,8 @@ import com.example.data.security.CloudDeviceLicense
 import com.example.data.security.CloudGateUiState
 import com.example.data.security.CloudUiState
 import com.example.data.security.DeviceLicenseUiState
+import com.example.data.support.SupportRequestCategory
+import com.example.data.support.SupportRequestRecord
 import com.example.data.telemetry.ObdAdapterType
 import com.example.data.telemetry.ObdLiveSnapshot
 import com.example.data.update.ApkDownloadResult
@@ -66,9 +68,11 @@ import com.example.ui.components.AdminLicenseManagerCard
 import com.example.ui.components.AppUpdateCard
 import com.example.ui.components.CloudProtectionSettingsCard
 import com.example.ui.components.CockpitLayoutEditorContent
+import com.example.ui.components.CustomerSupportMaintenanceCard
 import com.example.ui.components.DeviceProtectionCard
 import com.example.ui.components.LauncherUtils
 import com.example.ui.components.Obd2ConnectionCard
+import com.example.ui.components.OwnerAiSecretaryLauncherCard
 import com.example.ui.components.ScreenDimensionsControlsBody
 import com.example.ui.components.ScreenMetricsInfo
 import com.example.ui.theme.CockpitAccentTheme
@@ -198,6 +202,16 @@ fun CustomizationScreen(
     isInteractiveHelpModeEnabled: Boolean = false,
     onOpenHelpCenter: () -> Unit = {},
     onActiveMainTabChanged: (SettingsMainTab) -> Unit = {},
+    mySupportRequests: List<SupportRequestRecord> = emptyList(),
+    isSubmittingSupportRequest: Boolean = false,
+    supportRequestFeedbackAr: String? = null,
+    onSubmitSupportRequest: (SupportRequestCategory, String, String) -> Unit = { _, _, _ -> },
+    onDeleteMySupportRequest: (SupportRequestRecord) -> Unit = {},
+    onClearSupportRequestFeedback: () -> Unit = {},
+    ownerPendingVehicleCount: Int = 0,
+    ownerPendingSupportCount: Int = 0,
+    isOwnerTelegramConfigured: Boolean = false,
+    onOpenOwnerSecretary: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val accent = LocalCockpitAccent.current
@@ -711,7 +725,33 @@ fun CustomizationScreen(
                                 )
                             }
                         }
+                        item(key = "customer_support_maintenance_card") {
+                            CustomerSupportMaintenanceCard(
+                                cardGlassColor = cardGlassColor,
+                                accentColor = accent.primary,
+                                isSignedIn = cloudGateState.userId.isNotBlank(),
+                                deviceId = deviceLicenseState.deviceId,
+                                vehicleContext = settings.vehicleName.ifBlank { settings.selectedVehicleModelId },
+                                appVersion = com.example.BuildConfig.VERSION_NAME,
+                                myRequests = mySupportRequests,
+                                isSubmitting = isSubmittingSupportRequest,
+                                feedbackAr = supportRequestFeedbackAr,
+                                onSubmitRequest = onSubmitSupportRequest,
+                                onDeleteRequest = onDeleteMySupportRequest,
+                                onClearFeedback = onClearSupportRequestFeedback
+                            )
+                        }
                         if (cloudGateState.isOwnerAdmin) {
+                            item(key = "owner_secretary_launcher_card") {
+                                OwnerAiSecretaryLauncherCard(
+                                    cardGlassColor = cardGlassColor,
+                                    accentColor = accent.primary,
+                                    pendingVehicleCount = ownerPendingVehicleCount,
+                                    pendingSupportCount = ownerPendingSupportCount,
+                                    isTelegramConfigured = isOwnerTelegramConfigured,
+                                    onOpenSecretary = onOpenOwnerSecretary
+                                )
+                            }
                             item(key = "admin_license_manager_card") {
                                 AdminLicenseManagerCard(
                                     cardGlassColor = cardGlassColor,

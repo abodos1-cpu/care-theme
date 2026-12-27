@@ -82,6 +82,11 @@ import com.example.data.security.CloudUiState
 import com.example.data.security.authStateFlow
 import com.example.data.security.createCredentialManagerOrNull
 import com.example.data.security.signOutGoogle
+import com.example.data.support.OwnerAiSecretaryEngine
+import com.example.data.support.OwnerNotificationChannels
+import com.example.data.support.OwnerSecretaryUiState
+import com.example.data.support.SupportRequestRecord
+import com.example.data.support.SupportRequestRepository
 import com.example.data.weather.WeatherUiState
 import com.example.ui.components.BottomCarbonDock
 import com.example.ui.components.BottomDockRenderState
@@ -100,6 +105,8 @@ import com.example.ui.components.MediaScreen
 import com.example.ui.components.NavigationScreen
 import com.example.ui.components.Obd2DevicePickerDialog
 import com.example.ui.components.OnboardingWelcomePromptDialog
+import com.example.ui.components.OwnerAiSecretaryDialog
+import com.example.ui.components.OwnerHomeAlertBanner
 import com.example.ui.components.RoadHazardApproachingBanner
 import com.example.ui.components.RoadHazardManagerDialog
 import com.example.ui.components.RoadHazardQuickSaveOverlay
@@ -605,6 +612,52 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                     }
                     var isSubmittingVehicleRequest by remember { mutableStateOf(false) }
                     var vehicleRequestFeedbackAr by remember { mutableStateOf<String?>(null) }
+
+                    val supportRequestRepo = remember(readyRuntime?.firestore, readyRuntime?.auth) {
+                        readyRuntime?.let { SupportRequestRepository(it.firestore, it.auth) }
+                    }
+                    val mySupportRequests by produceState(
+                        initialValue = emptyList<SupportRequestRecord>(),
+                        key1 = uid,
+                        key2 = supportRequestRepo
+                    ) {
+                        if (uid != null && supportRequestRepo != null) {
+                            supportRequestRepo.observeMySupportRequests(uid).collect { value = it }
+                        } else {
+                            value = emptyList()
+                        }
+                    }
+                    val adminSupportRequests by produceState(
+                        initialValue = emptyList<SupportRequestRecord>(),
+                        key1 = cloudGateState.isOwnerAdmin,
+                        key2 = supportRequestRepo
+                    ) {
+                        if (cloudGateState.isOwnerAdmin && supportRequestRepo != null) {
+                            supportRequestRepo.observeAllSupportRequestsForAdmin().collect { value = it }
+                        } else {
+                            value = emptyList()
+                        }
+                    }
+                    var isSubmittingSupportRequest by remember { mutableStateOf(false) }
+                    var supportRequestFeedbackAr by remember { mutableStateOf<String?>(null) }
+                    var showOwnerSecretaryDialog by remember { mutableStateOf(false) }
+                    var dismissedOwnerAlertCount by remember { mutableStateOf(0) }
+                    var secretaryUiState by remember { mutableStateOf<OwnerSecretaryUiState>(OwnerSecretaryUiState.Idle) }
+                    var ownerChannelsConfig by remember {
+                        mutableStateOf(OwnerNotificationChannels.loadConfig(context))
+                    }
+                    val ownerPendingVehicleCount = remember(adminVehicleRequests) {
+                        adminVehicleRequests.count { it.isPending }
+                    }
+                    val ownerPendingSupportCount = remember(adminSupportRequests) {
+                        adminSupportRequests.count { it.isOpenForTriage }
+                    }
+                    val ownerTotalPendingCount = ownerPendingVehicleCount + ownerPendingSupportCount
+                    LaunchedEffect(ownerTotalPendingCount) {
+                        if (ownerTotalPendingCount < dismissedOwnerAlertCount) {
+                            dismissedOwnerAlertCount = ownerTotalPendingCount
+                        }
+                    }
                     LaunchedEffect(resolvedDeviceIdentity.deviceId) {
                         viewModel.refreshFreeVehicleCatalogIndex(forceRefresh = false)
                     }
@@ -1248,6 +1301,50 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                             isInteractiveHelpModeEnabled = state.settings.interactiveHelpModeEnabled,
                                             onOpenHelpCenter = { showHelpControlDialog = true },
                                             onActiveMainTabChanged = { tab -> activeSettingsMainTab = tab },
+                                            mySupportRequests = mySupportRequests,
+                                            isSubmittingSupportRequest = isSubmittingSupportRequest,
+                                            supportRequestFeedbackAr = supportRequestFeedbackAr,
+                                            onSubmitSupportRequest = { category, title, description ->
+                                                val repo = supportRequestRepo
+                                                if (repo == null) {
+                                                    supportRequestFeedbackAr = "يرجى التأكد من تسجيل الدخول بحساب Google أولاً."
+                                                } else {
+                                                    isSubmittingSupportRequest = true
+                                                    supportRequestFeedbackAr = null
+                                                    authScope.launch {
+                                                        val res = repo.submitSupportRequest(
+                                                            category = category,
+                                                            title = title,
+                                                            description = description,
+                                                            deviceId = resolvedDeviceIdentity.deviceId,
+                                                            vehicleContext = state.settings.vehicleName.ifBlank { state.settings.selectedVehicleModelId },
+                                                            appVersion = com.example.BuildConfig.VERSION_NAME
+                                                        )
+                                                        isSubmittingSupportRequest = false
+                                                        supportRequestFeedbackAr = if (res.isSuccess) {
+                                                            "تم رفع البلاغ بنجاح ✓ وصل مباشرة إلى السكرتير الذكي للمالك."
+                                                        } else {
+                                                            res.exceptionOrNull()?.localizedMessage
+                                                                ?: "تعذر إرسال البلاغ حالياً. تحقق من الإنترنت وحاول مجدداً."
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            onDeleteMySupportRequest = { ticket ->
+                                                val repo = supportRequestRepo ?: return@CustomizationScreen
+                                                authScope.launch {
+                                                    repo.deleteSupportRequest(ticket.id)
+                                                }
+                                            },
+                                            onClearSupportRequestFeedback = { supportRequestFeedbackAr = null },
+                                            ownerPendingVehicleCount = ownerPendingVehicleCount,
+                                            ownerPendingSupportCount = ownerPendingSupportCount,
+                                            isOwnerTelegramConfigured = ownerChannelsConfig.isTelegramConfigured,
+                                            onOpenOwnerSecretary = {
+                                                if (cloudGateState.isOwnerAdmin) {
+                                                    showOwnerSecretaryDialog = true
+                                                }
+                                            },
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }
@@ -1535,7 +1632,129 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                         }
 
                         AnimatedVisibility(
-                            visible = showDailyVinReminderBanner && state.settings.vehicleVin.isBlank() && !showVinEntryDialog && !showSmartAdvisorDialog,
+                            visible = cloudGateState.isOwnerAdmin &&
+                                ownerTotalPendingCount > 0 &&
+                                ownerTotalPendingCount > dismissedOwnerAlertCount &&
+                                !showOwnerSecretaryDialog &&
+                                !showVehicleSelectorDialog &&
+                                !showSmartAdvisorDialog,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 56.dp, start = 14.dp, end = 14.dp)
+                        ) {
+                            OwnerHomeAlertBanner(
+                                pendingVehicleCount = ownerPendingVehicleCount,
+                                pendingSupportCount = ownerPendingSupportCount,
+                                accentColor = LocalCockpitAccent.current.primary,
+                                onOpenSecretary = { showOwnerSecretaryDialog = true },
+                                onDismiss = { dismissedOwnerAlertCount = ownerTotalPendingCount }
+                            )
+                        }
+
+                        if (showOwnerSecretaryDialog && cloudGateState.isOwnerAdmin) {
+                            OwnerAiSecretaryDialog(
+                                accentColor = LocalCockpitAccent.current.primary,
+                                vehicleRequests = adminVehicleRequests,
+                                supportRequests = adminSupportRequests,
+                                secretaryUiState = secretaryUiState,
+                                channelsConfig = ownerChannelsConfig,
+                                onAnalyzeWithGemini = {
+                                    secretaryUiState = OwnerSecretaryUiState.Analyzing(
+                                        "جاري تحليل طلبات السيارات 360° وبلاغات الصيانة وفرز أهميتها بـ Gemini..."
+                                    )
+                                    authScope.launch {
+                                        val result = OwnerAiSecretaryEngine.analyzePendingInbox(
+                                            vehicleRequests = adminVehicleRequests,
+                                            supportRequests = adminSupportRequests
+                                        )
+                                        result.onSuccess { brief ->
+                                            secretaryUiState = OwnerSecretaryUiState.Ready(brief)
+                                            // Persist AI-assigned priorities back onto matching open support tickets
+                                            val repo = supportRequestRepo
+                                            if (repo != null) {
+                                                val openSupportIds = adminSupportRequests
+                                                    .filter { it.isOpenForTriage }
+                                                    .map { it.id }
+                                                    .toSet()
+                                                brief.prioritizedItems.forEach { item ->
+                                                    item.relatedRequestIds
+                                                        .filter { it in openSupportIds }
+                                                        .forEach { ticketId ->
+                                                            repo.updateSupportRequestAsAdmin(
+                                                                requestId = ticketId,
+                                                                aiPriority = item.priority.id
+                                                            )
+                                                        }
+                                                }
+                                            }
+                                        }.onFailure { err ->
+                                            secretaryUiState = OwnerSecretaryUiState.Error(
+                                                err.localizedMessage ?: "تعذر إكمال التحليل بـ Gemini حالياً. أعد المحاولة."
+                                            )
+                                        }
+                                    }
+                                },
+                                onMarkVehicleFulfilled = { req ->
+                                    val repo = vehicleRequestRepo ?: return@OwnerAiSecretaryDialog
+                                    authScope.launch {
+                                        val res = repo.updateRequestStatusAsAdmin(
+                                            requestId = req.id,
+                                            newStatus = "fulfilled",
+                                            adminNote = "تم التجهيز والإضافة للمستودع وتخصيصها لشاشتك"
+                                        )
+                                        withContext(Dispatchers.Main) {
+                                            Toast.makeText(
+                                                context,
+                                                if (res.isSuccess) "تم تحديد طلب السيارة كمكتمل ✓" else "تعذر تحديث حالة الطلب",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                },
+                                onDeleteVehicleRequest = { req ->
+                                    val repo = vehicleRequestRepo ?: return@OwnerAiSecretaryDialog
+                                    authScope.launch {
+                                        repo.cancelMyPendingRequest(req.id)
+                                    }
+                                },
+                                onUpdateSupportStatus = { ticket, newStatus, adminNote ->
+                                    val repo = supportRequestRepo ?: return@OwnerAiSecretaryDialog
+                                    authScope.launch {
+                                        val res = repo.updateSupportRequestAsAdmin(
+                                            requestId = ticket.id,
+                                            newStatus = newStatus,
+                                            adminNote = adminNote
+                                        )
+                                        withContext(Dispatchers.Main) {
+                                            Toast.makeText(
+                                                context,
+                                                if (res.isSuccess) "تم تحديث حالة البلاغ ✓" else "تعذر تحديث البلاغ",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                },
+                                onDeleteSupportRequest = { ticket ->
+                                    val repo = supportRequestRepo ?: return@OwnerAiSecretaryDialog
+                                    authScope.launch {
+                                        repo.deleteSupportRequest(ticket.id)
+                                    }
+                                },
+                                onSaveChannelsConfig = { updated ->
+                                    ownerChannelsConfig = OwnerNotificationChannels.saveConfig(context, updated)
+                                },
+                                onDismiss = { showOwnerSecretaryDialog = false }
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = showDailyVinReminderBanner &&
+                                state.settings.vehicleVin.isBlank() &&
+                                !showVinEntryDialog &&
+                                !showSmartAdvisorDialog &&
+                                !(cloudGateState.isOwnerAdmin && ownerTotalPendingCount > dismissedOwnerAlertCount && ownerTotalPendingCount > 0),
                             enter = fadeIn(),
                             exit = fadeOut(),
                             modifier = Modifier

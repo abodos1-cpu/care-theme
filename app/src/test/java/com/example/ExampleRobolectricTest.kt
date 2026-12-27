@@ -583,7 +583,124 @@ class ExampleRobolectricTest {
         assertTrue(resolved != null)
         com.example.data.vehicle.Vehicle360PackManager.deleteCachedPack(context, "toyota_camry_2025", "white")
     }
+
+    @Test
+    fun ownerAiSecretaryJsonParsingAndQuickBatchWork() {
+        val sampleJson = """
+            {
+              "executiveSummaryAr": "يوجد بلاغ عطل عاجل واحد وطلبان لسيارات 360°.",
+              "prioritizedItems": [
+                {
+                  "priority": "normal",
+                  "typeLabelAr": "اقتراح ميزة",
+                  "titleAr": "إضافة ثيم صحراوي",
+                  "reasonAr": "تحسين شكلي غير عاجل",
+                  "actionPlanAr": "إضافة preset للثيم",
+                  "relatedRequestIds": ["sup_3"],
+                  "relatedDeviceIds": ["DEV-0003"]
+                },
+                {
+                  "priority": "urgent",
+                  "typeLabelAr": "عطل وصيانة",
+                  "titleAr": "توقف عداد السرعة بعد التحديث",
+                  "reasonAr": "يؤثر مباشرة على تجربة القيادة",
+                  "actionPlanAr": "مراجعة مصدر GPS والسرعة",
+                  "relatedRequestIds": ["sup_1"],
+                  "relatedDeviceIds": ["DEV-0001"]
+                },
+                {
+                  "priority": "important",
+                  "typeLabelAr": "سيارة 360°",
+                  "titleAr": "نيسان باترول 2025 أبيض",
+                  "reasonAr": "طلبان مكرران لنفس السيارة",
+                  "actionPlanAr": "تجهيز 5 زوايا نظيفة للمستودع وتخصيصها للأجهزة",
+                  "relatedRequestIds": ["veh_1", "veh_2"],
+                  "relatedDeviceIds": ["DEV-0001", "DEV-0002"]
+                }
+              ],
+              "readyExecutionCommandAr": "1) أصلح عطل عداد السرعة للجهاز DEV-0001\n2) جهز Nissan Patrol 2025 أبيض لـ DEV-0001 و DEV-0002",
+              "socialAnnouncementAr": "قريباً في التحديث القادم: تحسينات سرعة + نيسان باترول 2025 بجودة 360°!"
+            }
+        """.trimIndent()
+
+        val brief = com.example.data.support.OwnerAiSecretaryEngine.parseBriefFromJson(sampleJson)
+        assertEquals(1, brief.urgentCount)
+        assertEquals(1, brief.importantCount)
+        assertEquals(1, brief.normalCount)
+        assertEquals(3, brief.prioritizedItems.size)
+        // Must be strictly sorted urgent -> important -> normal
+        assertEquals(com.example.data.support.SecretaryPriorityLevel.URGENT, brief.prioritizedItems[0].priority)
+        assertEquals(com.example.data.support.SecretaryPriorityLevel.IMPORTANT, brief.prioritizedItems[1].priority)
+        assertEquals(com.example.data.support.SecretaryPriorityLevel.NORMAL, brief.prioritizedItems[2].priority)
+        assertTrue(brief.readyExecutionCommandAr.contains("Nissan Patrol 2025"))
+        assertTrue(brief.socialAnnouncementAr.contains("نيسان باترول"))
+
+        // Combined quick copy prompt must include open support + pending vehicle requests
+        val vehicles = listOf(
+            com.example.data.vehicle.Vehicle360RequestRecord(
+                id = "veh_1",
+                deviceId = "DEV-1111-2222",
+                makeEn = "Toyota",
+                modelEn = "Land Cruiser",
+                year = "2025",
+                displayTitleAr = "تويوتا لاندكروزر 2025",
+                colorId = "white",
+                vin = "JTMAB7AJ504123456",
+                status = "pending"
+            )
+        )
+        val tickets = listOf(
+            com.example.data.support.SupportRequestRecord(
+                id = "sup_1",
+                deviceId = "DEV-1111-2222",
+                category = "maintenance",
+                title = "صيانة خريطة GPS",
+                description = "الخريطة تتأخر في التحديث",
+                appVersion = "4.0",
+                status = "pending"
+            )
+        )
+        val batch = com.example.data.support.OwnerAiSecretaryEngine.buildQuickCombinedBatchPrompt(vehicles, tickets)
+        assertTrue(batch.contains("صيانة خريطة GPS"))
+        assertTrue(batch.contains("Toyota Land Cruiser 2025"))
+        assertTrue(batch.contains("DEV-1111-2222"))
+
+        val dispatched = com.example.data.support.OwnerNotificationChannels.formatBriefForDispatch(
+            brief = brief,
+            tiktokHandle = "@car_theme_sa"
+        )
+        assertTrue(dispatched.contains("@car_theme_sa"))
+        assertTrue(dispatched.contains(brief.readyExecutionCommandAr))
+    }
+
+    @Test
+    fun ownerNotificationChannelsValidationAndPersistenceWork() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertTrue(
+            com.example.data.support.OwnerNotificationChannels.isValidTelegramBotToken(
+                "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"
+            )
+        )
+        assertFalse(com.example.data.support.OwnerNotificationChannels.isValidTelegramBotToken("invalid-token"))
+        assertTrue(com.example.data.support.OwnerNotificationChannels.isValidTelegramChatId("512345678"))
+        assertTrue(com.example.data.support.OwnerNotificationChannels.isValidTelegramChatId("-1001234567890"))
+        assertTrue(com.example.data.support.OwnerNotificationChannels.isValidTelegramChatId("@my_car_updates"))
+        assertFalse(com.example.data.support.OwnerNotificationChannels.isValidTelegramChatId("bad chat id!"))
+
+        val saved = com.example.data.support.OwnerNotificationChannels.saveConfig(
+            context,
+            com.example.data.support.OwnerChannelsConfig(
+                ownerEmail = "abo.d.o.s1@gmail.com",
+                telegramBotToken = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw",
+                telegramChatId = "@car_theme_owner",
+                tiktokHandle = "@car_theme_tiktok"
+            )
+        )
+        assertTrue(saved.isTelegramConfigured)
+        val loaded = com.example.data.support.OwnerNotificationChannels.loadConfig(context)
+        assertEquals("abo.d.o.s1@gmail.com", loaded.ownerEmail)
+        assertEquals("@car_theme_owner", loaded.telegramChatId)
+        assertEquals("@car_theme_tiktok", loaded.tiktokHandle)
+        assertTrue(loaded.isTelegramConfigured)
+    }
 }
-
-
-
