@@ -58,7 +58,7 @@ enum class VehicleAngleKey(
         fileName = "rear_side.webp",
         backupFileName = "rear_side.orig.webp",
         labelAr = "خلفي مائل",
-        studioCameraInstructionEn = "Rear three-quarter turntable view (135 degrees), rear bumper and taillights angled toward the bottom-right of the frame while the car nose recedes toward the upper-left, clearly showing the side profile and rear quarter."
+        studioCameraInstructionEn = "Rear three-quarter turntable view (135 degrees), rear bumper and taillights angled toward the bottom-LEFT of the frame while the car nose recedes toward the upper-RIGHT, clearly showing the right side profile and rear quarter."
     ),
     REAR(
         id = "rear",
@@ -164,6 +164,7 @@ object Vehicle360PackManager {
 
     private const val PACKS_ROOT_DIR = "vehicle_packs"
     private const val AI_MARKER_FILE = ".ai_enhanced"
+    internal const val PACK_FORMAT_MARKER = ".pack_v2"
     private const val ANCHOR_REF_FILE = ".anchor_ref.jpg"
     private const val MAX_IMAGE_BYTES = 12L * 1024L * 1024L
     private const val MAX_CATALOG_BYTES = 512L * 1024L
@@ -263,6 +264,10 @@ object Vehicle360PackManager {
         return File(File(root, sanitizePathSegment(modelId)), sanitizePathSegment(colorId))
     }
 
+    private fun markPackFormatCurrent(dir: File) {
+        runCatching { File(dir, PACK_FORMAT_MARKER).writeText("v2") }
+    }
+
     fun resolveCachedPack(
         context: Context,
         modelId: String,
@@ -270,6 +275,8 @@ object Vehicle360PackManager {
     ): CachedVehiclePackFiles? {
         val dir = packDirectory(context, modelId, colorId)
         if (!dir.isDirectory) return null
+        // Require v2 transparent studio cutout marker so legacy v1 caches auto-refresh cleanly
+        if (!File(dir, PACK_FORMAT_MARKER).isFile) return null
         val front = File(dir, VehicleAngleKey.FRONT.fileName)
         val frontSide = File(dir, VehicleAngleKey.FRONT_SIDE.fileName)
         val side = File(dir, VehicleAngleKey.SIDE.fileName)
@@ -392,11 +399,15 @@ object Vehicle360PackManager {
         }
 
         val dir = packDirectory(context, model.id, color.id).apply { mkdirs() }
-        if (forceRedownload) {
+        val isLegacyUnmarkedCache = !File(dir, PACK_FORMAT_MARKER).isFile &&
+            VehicleAngleKey.entries.any { File(dir, it.fileName).isFile }
+        val shouldPurgeExisting = forceRedownload || isLegacyUnmarkedCache
+        if (shouldPurgeExisting) {
             VehicleAngleKey.entries.forEach { angle ->
                 runCatching { File(dir, angle.fileName).delete() }
             }
             runCatching { File(dir, ANCHOR_REF_FILE).delete() }
+            runCatching { File(dir, PACK_FORMAT_MARKER).delete() }
         }
 
         // Step 0: For bundled offline models (Haval H9 & Prado) in any non-bundled color (silver/sand/blue/red),
@@ -412,6 +423,7 @@ object Vehicle360PackManager {
             if (bundledRecolored) {
                 runCatching { File(dir, AI_MARKER_FILE).delete() }
                 runCatching { File(dir, ANCHOR_REF_FILE).delete() }
+                markPackFormatCurrent(dir)
                 bumpRevision()
                 resolveCachedPack(context, model.id, color.id)?.let { return@withContext it }
             }
@@ -466,6 +478,7 @@ object Vehicle360PackManager {
             if (preparedOk) {
                 runCatching { File(dir, AI_MARKER_FILE).delete() }
                 runCatching { File(dir, ANCHOR_REF_FILE).delete() }
+                markPackFormatCurrent(dir)
                 bumpRevision()
                 resolveCachedPack(context, model.id, color.id)?.let { return@withContext it }
             }
@@ -491,6 +504,7 @@ object Vehicle360PackManager {
             if (localOk) {
                 runCatching { File(dir, AI_MARKER_FILE).delete() }
                 runCatching { File(dir, ANCHOR_REF_FILE).delete() }
+                markPackFormatCurrent(dir)
                 bumpRevision()
                 resolveCachedPack(context, model.id, color.id)?.let { return@withContext it }
             }
@@ -643,6 +657,7 @@ object Vehicle360PackManager {
             )
             runCatching { anchorRefFile.delete() }
             runCatching { File(dir, AI_MARKER_FILE).delete() }
+            markPackFormatCurrent(dir)
             bumpRevision()
             resolveCachedPack(context, model.id, color.id)
                 ?: throw IllegalStateException("اكتمل التوليد ولكن تعذر التحقق من ملفات الـ 360°.")
@@ -763,6 +778,7 @@ object Vehicle360PackManager {
                 }
             }
             runCatching { File(dir, AI_MARKER_FILE).writeText("ai_v1") }
+            markPackFormatCurrent(dir)
             bumpRevision()
             resolveCachedPack(context, model.id, color.id)
                 ?: throw IllegalStateException("اكتمل التحسين ولكن تعذر تحميل الحزمة المحسّنة.")
@@ -1266,6 +1282,7 @@ object Vehicle360PackManager {
             throw IllegalStateException("تعذر تنزيل صور سيارتك المخصصة من المستودع. تحقق من الإنترنت وحاول مجدداً.")
         }
         runCatching { File(dir, AI_MARKER_FILE).delete() }
+        markPackFormatCurrent(dir)
         bumpRevision()
         val cached = resolveCachedPack(context, resolvedCatalogModel.id, color.id)
             ?: throw IllegalStateException("اكتمل التنزيل ولكن تعذر التحقق من ملفات الـ 360°.")

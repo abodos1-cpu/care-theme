@@ -528,6 +528,61 @@ class ExampleRobolectricTest {
         red.recycle()
         sand.recycle()
     }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun chromaKeyCutoutPreservesBlackTiresAndPackV2InvalidatesLegacyCaches() {
+        // 1. Chroma-key green (#00FF00) background must become fully transparent while black rubber tires stay 100% opaque
+        val raw = android.graphics.Bitmap.createBitmap(320, 180, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(raw)
+        canvas.drawColor(android.graphics.Color.rgb(0, 255, 0))
+        val bodyPaint = android.graphics.Paint().apply { color = android.graphics.Color.rgb(235, 238, 242) }
+        val tirePaint = android.graphics.Paint().apply { color = android.graphics.Color.rgb(18, 20, 24) }
+        canvas.drawRect(50f, 45f, 270f, 125f, bodyPaint)
+        canvas.drawCircle(95f, 130f, 24f, tirePaint)
+        canvas.drawCircle(225f, 130f, 24f, tirePaint)
+
+        val out = com.example.data.vehicle.VehicleFrameProcessor.normalizeStudioFrame(
+            source = raw,
+            applyClarityPolish = false,
+            angle = com.example.data.vehicle.VehicleAngleKey.SIDE
+        )
+        // Outer corners are completely transparent
+        assertEquals(0, android.graphics.Color.alpha(out.getPixel(4, 4)))
+        assertEquals(0, android.graphics.Color.alpha(out.getPixel(out.width - 5, 4)))
+        // Both front and rear bottom wheel regions remain strongly opaque (tires never eroded!)
+        val wheelRowY = (com.example.data.vehicle.VehicleFrameProcessor.CANVAS_HEIGHT * 0.85f).toInt()
+        val leftTirePixel = out.getPixel((out.width * 0.23f).toInt(), wheelRowY)
+        val rightTirePixel = out.getPixel((out.width * 0.77f).toInt(), wheelRowY)
+        assertTrue("Left black tire must stay opaque", android.graphics.Color.alpha(leftTirePixel) > 220)
+        assertTrue("Right black tire must stay opaque", android.graphics.Color.alpha(rightTirePixel) > 220)
+        raw.recycle()
+        out.recycle()
+
+        // 2. Legacy v1 cached packs without .pack_v2 marker must be invalidated automatically
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dir = com.example.data.vehicle.Vehicle360PackManager.packDirectory(context, "toyota_camry_2025", "white")
+            .apply { mkdirs() }
+        val dummyBytes = ByteArray(256) { 0x11 }
+        com.example.data.vehicle.VehicleAngleKey.entries.forEach { angle ->
+            java.io.File(dir, angle.fileName).writeBytes(dummyBytes)
+        }
+        java.io.File(dir, com.example.data.vehicle.Vehicle360PackManager.PACK_FORMAT_MARKER).delete()
+        assertEquals(
+            null,
+            com.example.data.vehicle.Vehicle360PackManager.resolveCachedPack(context, "toyota_camry_2025", "white")
+        )
+
+        // Writing .pack_v2 marker makes the pack immediately valid
+        java.io.File(dir, com.example.data.vehicle.Vehicle360PackManager.PACK_FORMAT_MARKER).writeText("v2")
+        val resolved = com.example.data.vehicle.Vehicle360PackManager.resolveCachedPack(
+            context,
+            "toyota_camry_2025",
+            "white"
+        )
+        assertTrue(resolved != null)
+        com.example.data.vehicle.Vehicle360PackManager.deleteCachedPack(context, "toyota_camry_2025", "white")
+    }
 }
 
 

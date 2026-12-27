@@ -374,11 +374,8 @@ object VehicleAiImageEnhancer {
         angle: VehicleAngleKey,
         hasReference: Boolean
     ): String {
-        val backdropColor = if (color == VehicleColorOption.WHITE || color == VehicleColorOption.SILVER || color == VehicleColorOption.SAND) {
-            "completely flat uniform solid dark studio charcoal (#141821) background with ZERO floor lines, ZERO horizon seam, ZERO cast shadows extending to borders, ZERO reflections on the ground"
-        } else {
-            "completely flat uniform solid pure white (#FFFFFF) seamless studio background with ZERO floor lines, ZERO horizon seam, ZERO cast ground shadows, ZERO reflections"
-        }
+        val backdropColor =
+            "completely flat, uniform, solid neon chroma-key green screen (#00FF00) background from edge to edge with ZERO studio floor, ZERO horizon seam, ZERO cast shadows, ZERO ground reflections, and ZERO green color spill on the vehicle"
 
         val referenceClause = if (hasReference) {
             "CRITICAL CONSISTENCY: Use the attached studio vehicle photograph as the exact visual reference. Keep the IDENTICAL car generation and body shape, IDENTICAL ${color.paintNameEn} paint tone, IDENTICAL alloy wheel rim design, tire profile, headlights, grille, mirrors, and camera focal length. ONLY rotate the vehicle smoothly to the requested turntable angle."
@@ -390,7 +387,7 @@ object VehicleAiImageEnhancer {
             Create a crisp, photorealistic widescreen automotive dealership turntable photograph of a ${model.fullEnglishDescriptor} (${model.bodyStyleEn}) in ${color.paintNameEn} exterior paint.
             CAMERA ANGLE: ${angle.studioCameraInstructionEn}
             FRAMING & ALIGNMENT: Center the ENTIRE vehicle horizontally and vertically with generous empty margin (at least 12% padding) on left, right, top, and bottom so NO bumper, mirror, or tire is cropped. Level camera horizon at ~8 degrees slight elevation.
-            VEHICLE DETAILS: Factory-accurate OEM body lines, sharp headlights and taillights, perfectly circular alloy wheels and dark rubber tires, clean tinted glass windows, glossy studio softbox highlights, blank clean license plate with no text.
+            VEHICLE DETAILS: Factory-accurate OEM body lines, sharp headlights and taillights, perfectly circular alloy wheels and completely intact dark black rubber tires, darkly tinted opaque charcoal glass windows (NO green showing through windows), glossy studio softbox highlights, blank clean license plate with no text.
             BACKGROUND: Isolated cleanly on a $backdropColor. Do NOT include any text, badges on the background, logos, watermarks, humans, or extra props.
             $referenceClause
         """.trimIndent()
@@ -402,11 +399,8 @@ object VehicleAiImageEnhancer {
         angle: VehicleAngleKey,
         hasReferenceAnchor: Boolean
     ): String {
-        val backdropColor = if (color == VehicleColorOption.WHITE || color == VehicleColorOption.SILVER || color == VehicleColorOption.SAND) {
-            "completely uniform solid dark studio charcoal (#141821) background with no horizon line"
-        } else {
-            "completely uniform solid pure white (#FFFFFF) background with no horizon line"
-        }
+        val backdropColor =
+            "completely flat uniform solid neon chroma-key green (#00FF00) background with ZERO floor shadows, ZERO ground reflections, and darkly tinted opaque charcoal windows"
         val anchorNote = if (hasReferenceAnchor) {
             "Match the exact alloy wheel rim design, paint tone, and trim styling shown in the second reference image."
         } else {
@@ -417,7 +411,7 @@ object VehicleAiImageEnhancer {
             Restore, sharpen, and upscale this automotive 360-degree turntable image of a ${model.fullEnglishDescriptor} in ${color.paintNameEn} (${angle.studioCameraInstructionEn}).
             FIXES REQUIRED:
             - Remove any visual distortion, compression artifacts, jagged cutout edges, halo fringes, or blurriness.
-            - Make alloy wheel rims perfectly circular, sharp, and symmetrical with clean dark rubber tires.
+            - Make alloy wheel rims perfectly circular, sharp, and symmetrical with completely intact dark black rubber tires.
             - Refine the ${color.paintNameEn} paint finish with smooth realistic studio softbox reflections and crisp body panel lines.
             - Keep the exact camera angle, proportions, bumpers, headlights, grille, and mirrors faithful to the original vehicle without cropping any edge.
             - Isolate the vehicle cleanly on a $backdropColor with ZERO text, ZERO watermarks, and ZERO ground clutter.

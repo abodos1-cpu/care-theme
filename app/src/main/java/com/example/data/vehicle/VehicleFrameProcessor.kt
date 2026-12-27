@@ -220,6 +220,9 @@ object VehicleFrameProcessor {
         val bgG = (gVals[1] + gVals[2]) / 2
         val bgB = (bVals[1] + bVals[2]) / 2
         val bgSat = max(bgR, max(bgG, bgB)) - min(bgR, min(bgG, bgB))
+        val bgLum = (299 * bgR + 587 * bgG + 114 * bgB) / 1000
+        val isChromaGreenBackdrop = bgG >= 150 && (bgG - max(bgR, bgB)) >= 65
+        val isDarkBackdrop = !isChromaGreenBackdrop && bgLum < 60
 
         // Require at least 3 of 4 corners to be reasonably consistent studio tones
         val cornerDrifts = cornerIndices.map { idx ->
@@ -230,10 +233,28 @@ object VehicleFrameProcessor {
             return
         }
 
-        val hardThreshold = 64
-        val extendedGradientThreshold = 112
-        val localStepThreshold = 20
-        val softThreshold = 128
+        // Strict dark thresholds protect black rubber tires & dark alloy rims;
+        // chroma-key green safely tolerates broader anti-aliased edge ranges.
+        val hardThreshold = when {
+            isChromaGreenBackdrop -> 108
+            isDarkBackdrop -> 24
+            else -> 54
+        }
+        val extendedGradientThreshold = when {
+            isChromaGreenBackdrop -> 168
+            isDarkBackdrop -> 40
+            else -> 96
+        }
+        val localStepThreshold = when {
+            isChromaGreenBackdrop -> 30
+            isDarkBackdrop -> 9
+            else -> 18
+        }
+        val softThreshold = when {
+            isChromaGreenBackdrop -> 185
+            isDarkBackdrop -> 52
+            else -> 110
+        }
 
         val visited = BooleanArray(total)
         val queue = IntArray(total)
@@ -261,8 +282,21 @@ object VehicleFrameProcessor {
             return max(r, max(g, b)) - min(r, min(g, b))
         }
 
+        fun isChromaGreenPixel(pixel: Int): Boolean {
+            val r = (pixel shr 16) and 0xFF
+            val g = (pixel shr 8) and 0xFF
+            val b = pixel and 0xFF
+            return g >= 115 && (g - max(r, b)) >= 42
+        }
+
         fun enqueueBorderSeed(idx: Int) {
-            if (!visited[idx] && colorDistToBg(pixels[idx]) <= hardThreshold + 18) {
+            val c = pixels[idx]
+            val matches = if (isChromaGreenBackdrop) {
+                isChromaGreenPixel(c) || colorDistToBg(c) <= hardThreshold + 24
+            } else {
+                colorDistToBg(c) <= hardThreshold + 12
+            }
+            if (!visited[idx] && matches) {
                 visited[idx] = true
                 queue[tail++] = idx
             }
@@ -272,11 +306,14 @@ object VehicleFrameProcessor {
             if (visited[idx]) return
             val c = pixels[idx]
             val bgDist = colorDistToBg(c)
-            val isBg = if (bgDist <= hardThreshold) {
+            val isBg = if (isChromaGreenBackdrop) {
+                isChromaGreenPixel(c) ||
+                    (bgDist <= extendedGradientThreshold && colorDistBetween(c, parentColor) <= localStepThreshold)
+            } else if (bgDist <= hardThreshold) {
                 true
             } else if (bgDist <= extendedGradientThreshold) {
                 colorDistBetween(c, parentColor) <= localStepThreshold &&
-                    pixelSaturation(c) <= bgSat + 26
+                    pixelSaturation(c) <= bgSat + 24
             } else {
                 false
             }
@@ -351,13 +388,23 @@ object VehicleFrameProcessor {
                 val frac = ((dist - lower) / (threshold - lower).coerceAtLeast(1f)).coerceIn(0f, 1f)
                 val oldAlpha = (c ushr 24) and 0xFF
                 val newAlpha = (oldAlpha * frac * frac).roundToInt().coerceIn(0, 255)
-                // Decontaminate subtle background halo by nudging RGB away from backdrop color
                 val r = (c shr 16) and 0xFF
                 val g = (c shr 8) and 0xFF
                 val b = c and 0xFF
-                val decontamR = if (frac > 0.2f) ((r - bgR * (1f - frac)) / frac).roundToInt().coerceIn(0, 255) else r
-                val decontamG = if (frac > 0.2f) ((g - bgG * (1f - frac)) / frac).roundToInt().coerceIn(0, 255) else g
-                val decontamB = if (frac > 0.2f) ((b - bgB * (1f - frac)) / frac).roundToInt().coerceIn(0, 255) else b
+                val decontamR: Int
+                val decontamG: Int
+                val decontamB: Int
+                if (isChromaGreenBackdrop) {
+                    // Clean green-spill suppression on boundary anti-aliased pixels
+                    val maxRb = max(r, b)
+                    decontamR = r
+                    decontamG = if (g > maxRb) maxRb else g
+                    decontamB = b
+                } else {
+                    decontamR = if (frac > 0.2f) ((r - bgR * (1f - frac)) / frac).roundToInt().coerceIn(0, 255) else r
+                    decontamG = if (frac > 0.2f) ((g - bgG * (1f - frac)) / frac).roundToInt().coerceIn(0, 255) else g
+                    decontamB = if (frac > 0.2f) ((b - bgB * (1f - frac)) / frac).roundToInt().coerceIn(0, 255) else b
+                }
                 pixels[i] = (newAlpha shl 24) or (decontamR shl 16) or (decontamG shl 8) or decontamB
             }
         }
