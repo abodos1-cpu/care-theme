@@ -3,22 +3,32 @@
     android:height="48dp"
     android:viewportWidth="192"
     android:viewportHeight="48">
+    <!-- Official Mercedes-Benz razor-sharp tapered 3-pointed star inside sleek chrome ring -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#E8EEF6"
-        android:strokeWidth="2.3"
-        android:pathData="M25,9 A15,15 0 1,1 24.9,9" />
+        android:strokeColor="#F2F6FC"
+        android:strokeWidth="2.1"
+        android:pathData="M24,8.5 A15.5,15.5 0 1,0 24,39.5 A15.5,15.5 0 1,0 24,8.5 Z" />
+    <!-- Tapered filled 3-pointed star (exact 120-degree symmetry) -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#F4F7FC"
-        android:strokeWidth="2.3"
-        android:strokeLineCap="round"
-        android:pathData="M25,10 L25,24 M25,24 L13,32 M25,24 L37,32" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#F4F7FC"
-        android:strokeWidth="2.4"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M52,31 L52,17 L59,25 L66,17 L66,31 M74,17 L74,31 M74,17 L83,17 M74,24 L81,24 M74,31 L83,31 M91,31 L91,17 L99,17 C102,17 102,24 99,24 L91,24 M97,24 L103,31 M119,17 L111,17 L111,31 L119,31 M127,17 L127,31 M127,17 L136,17 M127,24 L134,24 M127,31 L136,31 M144,17 L144,31 L151,31 C156,31 156,17 151,17 Z" />
+        android:fillColor="#F2F6FC"
+        android:pathData="M24.0,9.4 L26.3,22.5 L36.6,31.3 L24.0,26.6 L11.4,31.3 L21.7,22.5 Z" />
+
+    <!-- Complete MERCEDES wordmark (fixes old truncated MERCED) -->
+    <!-- M -->
+    <path android:fillColor="#F2F6FC" android:pathData="M48.5,31.0 L48.5,17.0 L52.0,17.0 L56.0,24.4 L60.0,17.0 L63.5,17.0 L63.5,31.0 L60.5,31.0 L60.5,21.8 L57.0,28.1 L55.0,28.1 L51.5,21.8 L51.5,31.0 Z" />
+    <!-- E -->
+    <path android:fillColor="#F2F6FC" android:pathData="M68.0,17.0 L79.5,17.0 L79.5,19.7 L71.0,19.7 L71.0,22.6 L78.1,22.6 L78.1,25.2 L71.0,25.2 L71.0,28.3 L79.7,28.3 L79.7,31.0 L68.0,31.0 Z" />
+    <!-- R -->
+    <path android:fillColor="#F2F6FC" android:fillType="evenOdd" android:pathData="M83.6,17.0 L91.8,17.0 C94.8,17.0 96.5,18.6 96.5,21.3 C96.5,23.4 95.4,24.8 93.4,25.4 L97.0,31.0 L93.4,31.0 L90.3,25.9 L86.6,25.9 L86.6,31.0 L83.6,31.0 Z M86.6,19.7 L86.6,23.3 L91.3,23.3 C92.8,23.3 93.5,22.6 93.5,21.5 C93.5,20.4 92.8,19.7 91.3,19.7 Z" />
+    <!-- C -->
+    <path android:fillColor="#F2F6FC" android:pathData="M112.2,17.0 L112.2,19.8 L105.5,19.8 C103.8,19.8 102.8,21.2 102.8,24.0 C102.8,26.8 103.8,28.2 105.5,28.2 L112.2,28.2 L112.2,31.0 L105.1,31.0 C101.4,31.0 99.7,28.4 99.7,24.0 C99.7,19.6 101.4,17.0 105.1,17.0 Z" />
+    <!-- E -->
+    <path android:fillColor="#F2F6FC" android:pathData="M116.2,17.0 L127.7,17.0 L127.7,19.7 L119.2,19.7 L119.2,22.6 L126.3,22.6 L126.3,25.2 L119.2,25.2 L119.2,28.3 L127.9,28.3 L127.9,31.0 L116.2,31.0 Z" />
+    <!-- D -->
+    <path android:fillColor="#F2F6FC" android:fillType="evenOdd" android:pathData="M131.8,17.0 L138.6,17.0 C143.0,17.0 145.6,19.7 145.6,24.0 C145.6,28.3 143.0,31.0 138.6,31.0 L131.8,31.0 Z M134.8,19.7 L134.8,28.3 L138.3,28.3 C141.1,28.3 142.4,26.6 142.4,24.0 C142.4,21.4 141.1,19.7 138.3,19.7 Z" />
+    <!-- E -->
+    <path android:fillColor="#F2F6FC" android:pathData="M149.4,17.0 L160.9,17.0 L160.9,19.7 L152.4,19.7 L152.4,22.6 L159.5,22.6 L159.5,25.2 L152.4,25.2 L152.4,28.3 L161.1,28.3 L161.1,31.0 L149.4,31.0 Z" />
+    <!-- S -->
+    <path android:fillColor="#F2F6FC" android:pathData="M177.2,19.7 L169.4,19.7 C168.3,19.7 168.0,20.2 168.0,21.0 C168.0,21.8 168.4,22.3 169.6,22.3 L174.4,22.3 C177.0,22.3 178.3,23.8 178.3,26.6 C178.3,29.4 176.7,31.0 173.9,31.0 L165.2,31.0 L165.2,28.3 L173.6,28.3 C174.8,28.3 175.3,27.7 175.3,26.7 C175.3,25.8 174.7,25.2 173.5,25.2 L168.9,25.2 C166.3,25.2 165.0,23.7 165.0,21.2 C165.0,18.5 166.5,17.0 169.2,17.0 L177.2,17.0 Z" />
 </vector>

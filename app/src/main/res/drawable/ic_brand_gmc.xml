@@ -3,11 +3,26 @@
     android:height="48dp"
     android:viewportWidth="192"
     android:viewportHeight="48">
+    <!-- Official GMC solid heavy-block crimson red lettering with crisp chrome outline -->
+    <!-- G -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#E04A4A"
-        android:strokeWidth="3.2"
-        android:strokeLineCap="square"
+        android:fillColor="#CC0000"
+        android:strokeColor="#F2F6FC"
+        android:strokeWidth="1.5"
         android:strokeLineJoin="miter"
-        android:pathData="M28,15 L14,15 L14,33 L28,33 L28,24 L21,24 M38,33 L38,15 L47,26 L56,15 L56,33 M80,15 L66,15 L66,33 L80,33" />
+        android:pathData="M10,11 L52,11 L52,19 L21,19 L21,29 L41,29 L41,25.5 L30,25.5 L30,20.5 L52,20.5 L52,37 L10,37 Z" />
+    <!-- M -->
+    <path
+        android:fillColor="#CC0000"
+        android:strokeColor="#F2F6FC"
+        android:strokeWidth="1.5"
+        android:strokeLineJoin="miter"
+        android:pathData="M60,11 L75,11 L85,24.5 L95,11 L110,11 L110,37 L98,37 L98,23.5 L88.5,35.5 L81.5,35.5 L72,23.5 L72,37 L60,37 Z" />
+    <!-- C -->
+    <path
+        android:fillColor="#CC0000"
+        android:strokeColor="#F2F6FC"
+        android:strokeWidth="1.5"
+        android:strokeLineJoin="miter"
+        android:pathData="M118,11 L160,11 L160,19.5 L130,19.5 L130,28.5 L160,28.5 L160,37 L118,37 Z" />
 </vector>

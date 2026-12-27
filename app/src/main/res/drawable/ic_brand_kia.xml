@@ -3,18 +3,17 @@
     android:height="48dp"
     android:viewportWidth="192"
     android:viewportHeight="48">
+    <!-- Official 2021-2026 KIA continuous symmetrical geometric signature emblem -->
+    <!-- Left vertical stem of K -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#F4F7FC"
-        android:strokeWidth="3.0"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M18,32 L18,16 M18,25 L32,16 L32,32 M32,24 L46,16 L46,32" />
+        android:fillColor="#F4F7FC"
+        android:pathData="M24,13.5 L32.2,10.5 L32.2,37.0 L24,37.0 Z" />
+    <!-- K lower-right diagonal leg cleanly joined to upper diagonal -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#E8EEF6"
-        android:strokeWidth="2.6"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M68,17 L68,31 M80,17 L69,24 L81,31 M92,17 L92,31 M104,31 L112,17 L120,31 M107,26.5 L117,26.5" />
+        android:fillColor="#F4F7FC"
+        android:pathData="M42.0,23.2 L49.6,20.2 L65.2,37.0 L54.6,37.0 Z" />
+    <!-- Continuous K-upper -> I -> A symmetrical geometric ribbon -->
+    <path
+        android:fillColor="#F4F7FC"
+        android:pathData="M31.6,27.0 L67.0,11.0 L75.2,11.0 L75.2,30.0 L117.5,11.0 L125.7,11.0 L125.7,37.0 L117.5,37.0 L117.5,19.0 L75.2,37.4 L67.0,37.4 L67.0,19.0 L31.6,34.8 Z" />
 </vector>

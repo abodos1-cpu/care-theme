@@ -3,28 +3,41 @@
     android:height="48dp"
     android:viewportWidth="192"
     android:viewportHeight="48">
-    <!-- Sleek modern Nissan-inspired open circle emblem + geometric accent -->
+    <!-- Official 2020-2026 Nissan minimalist open-ring badge -->
+    <!-- Upper open arc -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#E8EEF6"
-        android:strokeWidth="2.6"
-        android:strokeLineCap="round"
-        android:pathData="M24,9 A15,15 0 1,1 23.9,9" />
-    <path
-        android:fillColor="#0E141E"
-        android:pathData="M7,19 L41,19 L41,29 L7,29 Z" />
+        android:strokeColor="#F2F6FC"
+        android:strokeWidth="2.3"
+        android:strokeLineCap="butt"
+        android:pathData="M11.6,18.4 A15.5,15.5 0 0,1 40.4,18.4" />
+    <!-- Lower open arc -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#E8EEF6"
-        android:strokeWidth="2.2"
-        android:strokeLineCap="round"
-        android:pathData="M9,19 L39,19 M9,29 L39,29" />
-    <!-- Geometric wordmark NISSAN -->
+        android:strokeColor="#F2F6FC"
+        android:strokeWidth="2.3"
+        android:strokeLineCap="butt"
+        android:pathData="M40.4,29.6 A15.5,15.5 0 0,1 11.6,29.6" />
+    <!-- Mini centered NISSAN inside the open ring -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#F4F7FC"
-        android:strokeWidth="2.6"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M56,31 L56,17 L68,31 L68,17 M77,17 L77,31 M96,17 L87,17 C85,17 85,23.5 87,23.5 L94,23.5 C96,23.5 96,31 94,31 L85,31 M115,17 L106,17 C104,17 104,23.5 106,23.5 L113,23.5 C115,23.5 115,31 113,31 L104,31 M123,31 L130,17 L137,31 M125.5,26.5 L134.5,26.5 M146,31 L146,17 L158,31 L158,17" />
+        android:strokeColor="#F2F6FC"
+        android:strokeWidth="1.25"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:pathData="M9.5,26.6 L9.5,21.4 L13.5,26.6 L13.5,21.4 M16.3,21.4 L16.3,26.6 M22.5,21.4 L19.2,21.4 L19.2,23.9 L22.5,23.9 L22.5,26.6 L19.2,26.6 M28.5,21.4 L25.2,21.4 L25.2,23.9 L28.5,23.9 L28.5,26.6 L25.2,26.6 M31.2,26.6 L33.4,21.4 L35.6,26.6 M32.0,25.0 L34.8,25.0 M38.2,26.6 L38.2,21.4 L42.2,26.6 L42.2,21.4" />
+
+    <!-- Sleek modern geometric NISSAN wordmark -->
+    <!-- N -->
+    <path android:fillColor="#F2F6FC" android:pathData="M56,32.5 L56,15.5 L59.6,15.5 L68.4,26.8 L68.4,15.5 L72.0,15.5 L72.0,32.5 L68.4,32.5 L59.6,21.2 L59.6,32.5 Z" />
+    <!-- I -->
+    <path android:fillColor="#F2F6FC" android:pathData="M78.5,15.5 L82.3,15.5 L82.3,32.5 L78.5,32.5 Z" />
+    <!-- S -->
+    <path android:fillColor="#F2F6FC" android:pathData="M103.0,18.7 L93.2,18.7 C91.8,18.7 91.5,19.4 91.5,20.4 C91.5,21.5 92.0,22.2 93.4,22.2 L99.4,22.2 C102.6,22.2 104.2,24.1 104.2,27.3 C104.2,30.7 102.2,32.5 98.8,32.5 L88.0,32.5 L88.0,29.1 L98.4,29.1 C99.9,29.1 100.5,28.4 100.5,27.3 C100.5,26.1 99.8,25.5 98.4,25.5 L92.6,25.5 C89.3,25.5 87.8,23.6 87.8,20.5 C87.8,17.2 89.6,15.5 93.0,15.5 L103.0,15.5 Z" />
+    <!-- S -->
+    <path android:fillColor="#F2F6FC" android:pathData="M124.5,18.7 L114.7,18.7 C113.3,18.7 113.0,19.4 113.0,20.4 C113.0,21.5 113.5,22.2 114.9,22.2 L120.9,22.2 C124.1,22.2 125.7,24.1 125.7,27.3 C125.7,30.7 123.7,32.5 120.3,32.5 L109.5,32.5 L109.5,29.1 L119.9,29.1 C121.4,29.1 122.0,28.4 122.0,27.3 C122.0,26.1 121.3,25.5 119.9,25.5 L114.1,25.5 C110.8,25.5 109.3,23.6 109.3,20.5 C109.3,17.2 111.1,15.5 114.5,15.5 L124.5,15.5 Z" />
+    <!-- A -->
+    <path android:fillColor="#F2F6FC" android:fillType="evenOdd" android:pathData="M137.8,15.5 L142.2,15.5 L150.2,32.5 L146.0,32.5 L144.3,28.8 L135.7,28.8 L134.0,32.5 L129.8,32.5 Z M140.0,19.7 L137.2,25.6 L142.8,25.6 Z" />
+    <!-- N -->
+    <path android:fillColor="#F2F6FC" android:pathData="M155.5,32.5 L155.5,15.5 L159.1,15.5 L167.9,26.8 L167.9,15.5 L171.5,15.5 L171.5,32.5 L167.9,32.5 L159.1,21.2 L159.1,32.5 Z" />
 </vector>

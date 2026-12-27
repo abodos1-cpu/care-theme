@@ -1,0 +1,39 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="48dp"
+    android:viewportWidth="192"
+    android:viewportHeight="48">
+    <!-- Official 2020-2026 flat Toyota triple-oval emblem -->
+    <!-- Outer horizontal oval -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F2F6FC"
+        android:strokeWidth="2.5"
+        android:pathData="M6,24 A21,13.5 0 1,0 48,24 A21,13.5 0 1,0 6,24 Z" />
+    <!-- Upper inner horizontal oval -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F2F6FC"
+        android:strokeWidth="2.1"
+        android:pathData="M13,17.2 A14,5.4 0 1,0 41,17.2 A14,5.4 0 1,0 13,17.2 Z" />
+    <!-- Center vertical oval -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F2F6FC"
+        android:strokeWidth="2.2"
+        android:pathData="M21.2,24 A5.8,12.5 0 1,0 32.8,24 A5.8,12.5 0 1,0 21.2,24 Z" />
+
+    <!-- Bold geometric TOYOTA wordmark -->
+    <!-- T -->
+    <path android:fillColor="#F2F6FC" android:pathData="M58,15.5 L75,15.5 L75,19.3 L68.5,19.3 L68.5,32.5 L64.5,32.5 L64.5,19.3 L58,19.3 Z" />
+    <!-- O -->
+    <path android:fillColor="#F2F6FC" android:fillType="evenOdd" android:pathData="M86.5,15.2 A8.8,8.8 0 1,0 86.5,32.8 A8.8,8.8 0 1,0 86.5,15.2 Z M86.5,18.9 A5.1,5.1 0 1,0 86.5,29.1 A5.1,5.1 0 1,0 86.5,18.9 Z" />
+    <!-- Y -->
+    <path android:fillColor="#F2F6FC" android:pathData="M96.5,15.5 L101.2,15.5 L105.6,23.1 L110.0,15.5 L114.7,15.5 L107.6,26.5 L107.6,32.5 L103.6,32.5 L103.6,26.5 Z" />
+    <!-- O -->
+    <path android:fillColor="#F2F6FC" android:fillType="evenOdd" android:pathData="M126.0,15.2 A8.8,8.8 0 1,0 126.0,32.8 A8.8,8.8 0 1,0 126.0,15.2 Z M126.0,18.9 A5.1,5.1 0 1,0 126.0,29.1 A5.1,5.1 0 1,0 126.0,18.9 Z" />
+    <!-- T -->
+    <path android:fillColor="#F2F6FC" android:pathData="M137.0,15.5 L154.0,15.5 L154.0,19.3 L147.5,19.3 L147.5,32.5 L143.5,32.5 L143.5,19.3 L137.0,19.3 Z" />
+    <!-- A -->
+    <path android:fillColor="#F2F6FC" android:fillType="evenOdd" android:pathData="M163.5,15.5 L168.0,15.5 L176.2,32.5 L171.8,32.5 L170.0,28.6 L161.5,28.6 L159.7,32.5 L155.3,32.5 Z M165.75,19.8 L163.0,25.4 L168.5,25.4 Z" />
+</vector>

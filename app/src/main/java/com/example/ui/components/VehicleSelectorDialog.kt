@@ -2366,7 +2366,7 @@ private fun VehicleSelectorStepsColumn(
                         painter = painterResource(id = brand.logoRes),
                         contentDescription = brand.nameEn,
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(width = 52.dp, height = 18.dp)
+                        modifier = Modifier.size(width = 56.dp, height = 24.dp)
                     )
                     Text(
                         text = brand.nameAr,

@@ -982,6 +982,7 @@ private fun HavalLogoHeader(
                     model = logoRequest,
                     contentDescription = "شعار ${brand.nameEn} — اضغط مطولاً ثانيتين لتغيير السيارة",
                     contentScale = ContentScale.Fit,
+                    alignment = Alignment.CenterStart,
                     modifier = Modifier.size(width = logoWidth, height = logoHeight)
                 )
             } else {

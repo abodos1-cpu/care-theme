@@ -19,13 +19,13 @@ enum class VehicleBrand(
         id = "haval",
         nameEn = "HAVAL",
         nameAr = "هافال",
-        logoRes = R.drawable.img_haval_new_logo
+        logoRes = R.drawable.ic_brand_haval
     ),
     TOYOTA(
         id = "toyota",
         nameEn = "TOYOTA",
         nameAr = "تويوتا",
-        logoRes = R.drawable.img_brand_toyota_logo
+        logoRes = R.drawable.ic_brand_toyota
     ),
     NISSAN(
         id = "nissan",
@@ -43,7 +43,7 @@ enum class VehicleBrand(
         id = "tank",
         nameEn = "TANK",
         nameAr = "تانك",
-        logoRes = R.drawable.ic_brand_tank
+        logoRes = R.drawable.img_brand_tank_logo
     ),
     FORD(
         id = "ford",

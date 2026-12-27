@@ -3,26 +3,27 @@
     android:height="48dp"
     android:viewportWidth="192"
     android:viewportHeight="48">
-    <!-- Sleek rounded trapezoid emblem with tapered H for Honda -->
+    <!-- Official Honda smoothly-rounded trapezoid emblem with flared sculpted H -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#E8EEF6"
+        android:strokeColor="#F2F6FC"
         android:strokeWidth="2.4"
         android:strokeLineJoin="round"
-        android:pathData="M11,11 L41,11 L38,37 L14,37 Z" />
+        android:pathData="M14.5,10.0 L37.5,10.0 C40.5,10.0 42.3,12.0 41.8,15.0 L39.2,33.0 C38.8,36.0 36.8,37.8 33.8,37.8 L18.2,37.8 C15.2,37.8 13.2,36.0 12.8,33.0 L10.2,15.0 C9.7,12.0 11.5,10.0 14.5,10.0 Z" />
+    <!-- Sculpted flared Honda H (wide top, tapered legs, lowered arched bridge) -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#F4F7FC"
-        android:strokeWidth="2.6"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M18,15 L20,33 M34,15 L32,33 M19.5,25.5 L32.5,25.5" />
-    <!-- Geometric wordmark HONDA -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#F4F7FC"
-        android:strokeWidth="2.7"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M56,17 L56,31 M68,17 L68,31 M56,24 L68,24 M85,17 A7,7 0 1,0 85,31 A7,7 0 1,0 85,17 Z M102,31 L102,17 L115,31 L115,17 M125,17 L125,31 L132,31 C136.5,31 139,28 139,24 C139,20 136.5,17 132,17 Z M147,31 L154,17 L161,31 M149.5,26.5 L158.5,26.5" />
+        android:fillColor="#F2F6FC"
+        android:pathData="M15.6,13.6 L19.6,13.6 L21.4,24.4 C22.5,25.2 29.5,25.2 30.6,24.4 L32.4,13.6 L36.4,13.6 L33.8,34.4 L30.4,34.4 L30.8,28.4 C29.0,27.8 23.0,27.8 21.2,28.4 L21.6,34.4 L18.2,34.4 Z" />
+
+    <!-- Bold geometric HONDA wordmark -->
+    <!-- H -->
+    <path android:fillColor="#F2F6FC" android:pathData="M56,15.5 L60.0,15.5 L60.0,22.2 L68.0,22.2 L68.0,15.5 L72.0,15.5 L72.0,32.5 L68.0,32.5 L68.0,25.6 L60.0,25.6 L60.0,32.5 L56,32.5 Z" />
+    <!-- O -->
+    <path android:fillColor="#F2F6FC" android:fillType="evenOdd" android:pathData="M86.5,15.2 A8.8,8.8 0 1,0 86.5,32.8 A8.8,8.8 0 1,0 86.5,15.2 Z M86.5,18.9 A5.1,5.1 0 1,0 86.5,29.1 A5.1,5.1 0 1,0 86.5,18.9 Z" />
+    <!-- N -->
+    <path android:fillColor="#F2F6FC" android:pathData="M101.0,32.5 L101.0,15.5 L104.6,15.5 L113.4,26.8 L113.4,15.5 L117.0,15.5 L117.0,32.5 L113.4,32.5 L104.6,21.2 L104.6,32.5 Z" />
+    <!-- D -->
+    <path android:fillColor="#F2F6FC" android:fillType="evenOdd" android:pathData="M123.0,15.5 L131.2,15.5 C136.4,15.5 139.5,18.8 139.5,24.0 C139.5,29.2 136.4,32.5 131.2,32.5 L123.0,32.5 Z M127.0,19.0 L127.0,29.0 L130.9,29.0 C134.1,29.0 135.6,27.1 135.6,24.0 C135.6,20.9 134.1,19.0 130.9,19.0 Z" />
+    <!-- A -->
+    <path android:fillColor="#F2F6FC" android:fillType="evenOdd" android:pathData="M150.5,15.5 L155.0,15.5 L163.2,32.5 L158.8,32.5 L157.0,28.6 L148.5,28.6 L146.7,32.5 L142.3,32.5 Z M152.75,19.8 L150.0,25.4 L155.5,25.4 Z" />
 </vector>

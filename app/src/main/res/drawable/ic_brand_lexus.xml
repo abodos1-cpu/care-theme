@@ -3,23 +3,27 @@
     android:height="48dp"
     android:viewportWidth="192"
     android:viewportHeight="48">
+    <!-- Official Lexus oval with open right sweep and curved stylized L -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#E8EEF6"
+        android:strokeColor="#F2F6FC"
         android:strokeWidth="2.4"
-        android:pathData="M24,10 A17,14 0 1,1 23.9,10" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#F4F7FC"
-        android:strokeWidth="2.8"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M23,14 L15,31 L34,31" />
+        android:pathData="M43.8,29.5 C40.4,34.0 34.2,36.8 27.0,36.8 C15.4,36.8 6.5,31.1 6.5,24.0 C6.5,16.9 15.4,11.2 27.0,11.2 C36.2,11.2 44.0,14.9 46.6,20.2" />
+    <!-- Sweeping curved Lexus L piercing the right side -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#F4F7FC"
-        android:strokeWidth="2.6"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M56,17 L56,31 L67,31 M75,17 L75,31 M75,17 L86,17 M75,24 L84,24 M75,31 L86,31 M94,17 L106,31 M106,17 L94,31 M114,17 L114,27 C114,31 126,31 126,27 L126,17 M145,17 L136,17 C134,17 134,23.5 136,23.5 L143,23.5 C145,23.5 145,31 143,31 L134,31" />
+        android:fillColor="#F2F6FC"
+        android:pathData="M24.8,14.0 L29.2,14.0 C26.6,18.2 22.8,24.4 20.6,28.4 L47.2,28.4 L45.0,31.8 L18.2,31.8 C15.2,31.8 14.2,29.7 15.6,27.0 C18.2,22.2 21.8,17.4 24.8,14.0 Z" />
+
+    <!-- Wide-tracked refined LEXUS wordmark -->
+    <!-- L -->
+    <path android:fillColor="#F2F6FC" android:pathData="M58,16 L61.6,16 L61.6,29.0 L71.5,29.0 L71.5,32 L58,32 Z" />
+    <!-- E -->
+    <path android:fillColor="#F2F6FC" android:pathData="M78.0,16 L92.0,16 L92.0,19.0 L81.6,19.0 L81.6,22.5 L90.2,22.5 L90.2,25.5 L81.6,25.5 L81.6,29.0 L92.2,29.0 L92.2,32 L78.0,32 Z" />
+    <!-- X -->
+    <path android:fillColor="#F2F6FC" android:pathData="M98.5,16 L102.7,16 L107.2,22.0 L111.7,16 L115.9,16 L109.4,24.0 L116.2,32 L111.9,32 L107.2,26.1 L102.5,32 L98.2,32 L105.0,24.0 Z" />
+    <!-- U -->
+    <path android:fillColor="#F2F6FC" android:pathData="M122.0,16 L125.6,16 L125.6,26.2 C125.6,28.1 126.9,29.2 129.3,29.2 C131.7,29.2 133.0,28.1 133.0,26.2 L133.0,16 L136.6,16 L136.6,26.4 C136.6,30.2 133.9,32.3 129.3,32.3 C124.7,32.3 122.0,30.2 122.0,26.4 Z" />
+    <!-- S -->
+    <path android:fillColor="#F2F6FC" android:pathData="M158.0,19.0 L148.6,19.0 C147.2,19.0 146.9,19.6 146.9,20.5 C146.9,21.5 147.4,22.1 148.8,22.1 L154.6,22.1 C157.8,22.1 159.3,23.9 159.3,27.0 C159.3,30.2 157.4,32.0 154.0,32.0 L143.5,32.0 L143.5,28.9 L153.6,28.9 C155.0,28.9 155.6,28.2 155.6,27.1 C155.6,26.0 154.9,25.4 153.5,25.4 L147.9,25.4 C144.8,25.4 143.3,23.6 143.3,20.7 C143.3,17.6 145.1,16.0 148.4,16.0 L158.0,16.0 Z" />
 </vector>

@@ -3,22 +3,33 @@
     android:height="48dp"
     android:viewportWidth="192"
     android:viewportHeight="48">
+    <!-- Official 2023-2026 Geely minimalist borderless 6-block geometric shield emblem -->
+    <!-- Outer crisp silver shield frame -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#E8EEF6"
-        android:strokeWidth="2.4"
-        android:strokeLineJoin="round"
-        android:pathData="M13,10 L37,10 L37,26 C37,33 25,39 25,39 C25,39 13,33 13,26 Z" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#7FB6FF"
         android:strokeWidth="2.0"
-        android:pathData="M25,10 L25,38 M13,20 L37,20 M13,28 L37,28" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#F4F7FC"
-        android:strokeWidth="2.6"
-        android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M64,17 L53,17 L53,31 L64,31 L64,24 L59,24 M73,17 L73,31 M73,17 L83,17 M73,24 L81,24 M73,31 L83,31 M92,17 L92,31 M92,17 L102,17 M92,24 L100,24 M92,31 L102,31 M111,17 L111,31 L121,31 M128,17 L135,24 L142,17 M135,24 L135,31" />
+        android:pathData="M12.5,8.5 L39.5,8.5 L39.5,25.5 C39.5,32.8 26.0,39.5 26.0,39.5 C26.0,39.5 12.5,32.8 12.5,25.5 Z" />
+    <!-- Row 1 Left (Deep obsidian-navy) & Row 1 Right (Signature Geely sky blue) -->
+    <path android:fillColor="#263B59" android:pathData="M15.2,11.2 L24.6,11.2 L24.6,18.0 L15.2,18.0 Z" />
+    <path android:fillColor="#4DA3FF" android:pathData="M27.4,11.2 L36.8,11.2 L36.8,18.0 L27.4,18.0 Z" />
+    <!-- Row 2 Left (Signature Geely sky blue) & Row 2 Right (Deep obsidian-navy) -->
+    <path android:fillColor="#4DA3FF" android:pathData="M15.2,20.2 L24.6,20.2 L24.6,26.8 L15.2,26.8 Z" />
+    <path android:fillColor="#263B59" android:pathData="M27.4,20.2 L36.8,20.2 L36.8,26.8 L27.4,26.8 Z" />
+    <!-- Row 3 Left (Deep obsidian-navy tapered) & Row 3 Right (Sky blue tapered) -->
+    <path android:fillColor="#263B59" android:pathData="M16.2,29.0 L24.6,29.0 L24.6,35.8 C20.4,33.6 17.4,31.3 16.2,29.0 Z" />
+    <path android:fillColor="#4DA3FF" android:pathData="M27.4,29.0 L35.8,29.0 C34.6,31.3 31.6,33.6 27.4,35.8 Z" />
+
+    <!-- Modern flat architectural GEELY wordmark -->
+    <!-- G -->
+    <path android:fillColor="#F2F6FC" android:pathData="M70.2,16.0 L70.2,19.1 L60.2,19.1 C58.2,19.1 57.2,20.8 57.2,24.0 C57.2,27.2 58.2,28.9 60.4,28.9 L66.6,28.9 L66.6,25.8 L62.0,25.8 L62.0,22.9 L70.4,22.9 L70.4,32.0 L59.8,32.0 C55.4,32.0 53.5,29.0 53.5,24.0 C53.5,19.0 55.4,16.0 59.8,16.0 Z" />
+    <!-- E -->
+    <path android:fillColor="#F2F6FC" android:pathData="M76.5,16.0 L91.0,16.0 L91.0,19.1 L80.3,19.1 L80.3,22.4 L89.2,22.4 L89.2,25.4 L80.3,25.4 L80.3,28.9 L91.2,28.9 L91.2,32.0 L76.5,32.0 Z" />
+    <!-- E -->
+    <path android:fillColor="#F2F6FC" android:pathData="M97.2,16.0 L111.7,16.0 L111.7,19.1 L101.0,19.1 L101.0,22.4 L109.9,22.4 L109.9,25.4 L101.0,25.4 L101.0,28.9 L111.9,28.9 L111.9,32.0 L97.2,32.0 Z" />
+    <!-- L -->
+    <path android:fillColor="#F2F6FC" android:pathData="M118.0,16.0 L121.8,16.0 L121.8,28.8 L131.5,28.8 L131.5,32.0 L118.0,32.0 Z" />
+    <!-- Y -->
+    <path android:fillColor="#F2F6FC" android:pathData="M134.0,16.0 L138.4,16.0 L142.8,23.2 L147.2,16.0 L151.6,16.0 L144.7,26.3 L144.7,32.0 L140.9,32.0 L140.9,26.3 Z" />
 </vector>

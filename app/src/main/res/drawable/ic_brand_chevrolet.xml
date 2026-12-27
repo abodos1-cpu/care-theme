@@ -3,17 +3,35 @@
     android:height="48dp"
     android:viewportWidth="192"
     android:viewportHeight="48">
+    <!-- Official Chevrolet solid metallic gold slanted Bowtie with chrome rim -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#E7C26B"
-        android:strokeWidth="2.6"
+        android:fillColor="#D4AF49"
+        android:strokeColor="#F2F6FC"
+        android:strokeWidth="1.8"
         android:strokeLineJoin="miter"
-        android:pathData="M10,20 L21,20 L21,15 L35,15 L35,20 L46,20 L44,28 L35,28 L35,33 L21,33 L21,28 L12,28 Z" />
+        android:pathData="M8.5,19.2 L22.2,19.2 L23.5,15.0 L37.8,15.0 L36.5,19.2 L50.2,19.2 L47.2,28.8 L33.5,28.8 L32.2,33.0 L17.9,33.0 L19.2,28.8 L5.5,28.8 Z" />
+    <!-- Subtle inner metallic champagne sheen -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#F4F7FC"
-        android:strokeWidth="2.4"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M68,18 L60,18 L60,30 L68,30 M76,18 L76,30 M86,18 L86,30 M76,24 L86,24 M94,18 L94,30 M94,18 L103,18 M94,24 L101,24 M94,30 L103,30 M110,18 L116,30 L122,18 M129,18 L135,24 L141,18 M135,24 L135,30" />
+        android:fillColor="#F0D47E"
+        android:pathData="M10.8,21.0 L23.8,21.0 L24.8,17.2 L35.2,17.2 L34.2,21.0 L47.4,21.0 L46.2,24.2 L9.8,24.2 Z" />
+
+    <!-- Complete CHEVROLET wordmark (fixes old truncated CHEVY) -->
+    <!-- C -->
+    <path android:fillColor="#F2F6FC" android:pathData="M68.5,17.5 L68.5,20.2 L62.0,20.2 C60.4,20.2 59.5,21.5 59.5,24.0 C59.5,26.5 60.4,27.8 62.0,27.8 L68.5,27.8 L68.5,30.5 L61.6,30.5 C58.1,30.5 56.5,28.1 56.5,24.0 C56.5,19.9 58.1,17.5 61.6,17.5 Z" />
+    <!-- H -->
+    <path android:fillColor="#F2F6FC" android:pathData="M72.0,17.5 L74.8,17.5 L74.8,22.6 L80.6,22.6 L80.6,17.5 L83.4,17.5 L83.4,30.5 L80.6,30.5 L80.6,25.2 L74.8,25.2 L74.8,30.5 L72.0,30.5 Z" />
+    <!-- E -->
+    <path android:fillColor="#F2F6FC" android:pathData="M87.4,17.5 L98.2,17.5 L98.2,20.0 L90.2,20.0 L90.2,22.7 L96.8,22.7 L96.8,25.1 L90.2,25.1 L90.2,28.0 L98.4,28.0 L98.4,30.5 L87.4,30.5 Z" />
+    <!-- V -->
+    <path android:fillColor="#F2F6FC" android:pathData="M100.6,17.5 L103.8,17.5 L107.2,26.6 L110.6,17.5 L113.8,17.5 L108.7,30.5 L105.7,30.5 Z" />
+    <!-- R -->
+    <path android:fillColor="#F2F6FC" android:fillType="evenOdd" android:pathData="M116.6,17.5 L124.2,17.5 C127.0,17.5 128.6,19.0 128.6,21.5 C128.6,23.5 127.6,24.8 125.7,25.3 L129.0,30.5 L125.7,30.5 L122.8,25.8 L119.4,25.8 L119.4,30.5 L116.6,30.5 Z M119.4,20.0 L119.4,23.4 L123.7,23.4 C125.1,23.4 125.8,22.7 125.8,21.7 C125.8,20.7 125.1,20.0 123.7,20.0 Z" />
+    <!-- O -->
+    <path android:fillColor="#F2F6FC" android:fillType="evenOdd" android:pathData="M138.0,17.3 A6.7,6.7 0 1,0 138.0,30.7 A6.7,6.7 0 1,0 138.0,17.3 Z M138.0,20.0 A4.0,4.0 0 1,0 138.0,28.0 A4.0,4.0 0 1,0 138.0,20.0 Z" />
+    <!-- L -->
+    <path android:fillColor="#F2F6FC" android:pathData="M148.0,17.5 L150.8,17.5 L150.8,28.0 L158.0,28.0 L158.0,30.5 L148.0,30.5 Z" />
+    <!-- E -->
+    <path android:fillColor="#F2F6FC" android:pathData="M160.8,17.5 L171.4,17.5 L171.4,20.0 L163.6,20.0 L163.6,22.7 L170.0,22.7 L170.0,25.1 L163.6,25.1 L163.6,28.0 L171.6,28.0 L171.6,30.5 L160.8,30.5 Z" />
+    <!-- T -->
+    <path android:fillColor="#F2F6FC" android:pathData="M174.0,17.5 L186.5,17.5 L186.5,20.1 L181.7,20.1 L181.7,30.5 L178.8,30.5 L178.8,20.1 L174.0,20.1 Z" />
 </vector>

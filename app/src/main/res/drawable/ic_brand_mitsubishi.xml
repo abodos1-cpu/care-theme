@@ -3,14 +3,39 @@
     android:height="48dp"
     android:viewportWidth="192"
     android:viewportHeight="48">
+    <!-- Official Mitsubishi geometrically exact 60-degree 3-diamond crimson emblem -->
+    <!-- Top diamond -->
     <path
-        android:fillColor="#E04A4A"
-        android:pathData="M25,9 L31,19 L25,25 L19,19 Z M25,25 L36,25 L41,35 L30,35 Z M25,25 L14,25 L9,35 L20,35 Z" />
+        android:fillColor="#E60012"
+        android:pathData="M24.0,7.5 L30.6,18.9 L24.0,25.5 L17.4,18.9 Z" />
+    <!-- Bottom-right diamond -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#F4F7FC"
-        android:strokeWidth="2.5"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M54,31 L54,17 L62,25 L70,17 L70,31 M79,17 L79,31 M87,17 L101,17 M94,17 L94,31 M119,17 L110,17 C108,17 108,23.5 110,23.5 L117,23.5 C119,23.5 119,31 117,31 L108,31 M128,17 L128,27 C128,31 140,31 140,27 L140,17" />
+        android:fillColor="#E60012"
+        android:pathData="M24.0,25.5 L37.2,25.5 L42.5,35.8 L29.3,35.8 Z" />
+    <!-- Bottom-left diamond -->
+    <path
+        android:fillColor="#E60012"
+        android:pathData="M24.0,25.5 L10.8,25.5 L5.5,35.8 L18.7,35.8 Z" />
+
+    <!-- Complete MITSUBISHI wordmark (fixes old truncated MITSU) -->
+    <!-- M -->
+    <path android:fillColor="#F2F6FC" android:pathData="M50.0,30.5 L50.0,17.5 L53.2,17.5 L56.8,24.2 L60.4,17.5 L63.6,17.5 L63.6,30.5 L60.8,30.5 L60.8,22.0 L57.7,27.8 L55.9,27.8 L52.8,22.0 L52.8,30.5 Z" />
+    <!-- I -->
+    <path android:fillColor="#F2F6FC" android:pathData="M67.2,17.5 L70.1,17.5 L70.1,30.5 L67.2,30.5 Z" />
+    <!-- T -->
+    <path android:fillColor="#F2F6FC" android:pathData="M73.0,17.5 L84.4,17.5 L84.4,20.1 L80.1,20.1 L80.1,30.5 L77.3,30.5 L77.3,20.1 L73.0,20.1 Z" />
+    <!-- S -->
+    <path android:fillColor="#F2F6FC" android:pathData="M97.4,20.0 L90.2,20.0 C89.2,20.0 88.9,20.5 88.9,21.2 C88.9,22.0 89.3,22.5 90.4,22.5 L94.8,22.5 C97.2,22.5 98.4,23.9 98.4,26.4 C98.4,29.0 96.9,30.5 94.3,30.5 L86.3,30.5 L86.3,27.9 L94.0,27.9 C95.1,27.9 95.6,27.4 95.6,26.5 C95.6,25.6 95.0,25.1 93.9,25.1 L89.7,25.1 C87.3,25.1 86.1,23.7 86.1,21.4 C86.1,18.9 87.5,17.5 90.0,17.5 L97.4,17.5 Z" />
+    <!-- U -->
+    <path android:fillColor="#F2F6FC" android:pathData="M101.6,17.5 L104.5,17.5 L104.5,25.8 C104.5,27.3 105.5,28.1 107.3,28.1 C109.1,28.1 110.1,27.3 110.1,25.8 L110.1,17.5 L113.0,17.5 L113.0,26.0 C113.0,29.1 110.9,30.7 107.3,30.7 C103.7,30.7 101.6,29.1 101.6,26.0 Z" />
+    <!-- B -->
+    <path android:fillColor="#F2F6FC" android:fillType="evenOdd" android:pathData="M116.8,17.5 L124.2,17.5 C126.8,17.5 128.3,18.8 128.3,20.9 C128.3,22.3 127.6,23.3 126.2,23.8 C127.9,24.2 128.8,25.4 128.8,27.0 C128.8,29.3 127.2,30.5 124.5,30.5 L116.8,30.5 Z M119.6,19.9 L119.6,22.8 L123.6,22.8 C124.8,22.8 125.5,22.2 125.5,21.3 C125.5,20.4 124.8,19.9 123.6,19.9 Z M119.6,25.1 L119.6,28.1 L123.9,28.1 C125.2,28.1 125.9,27.5 125.9,26.6 C125.9,25.7 125.2,25.1 123.9,25.1 Z" />
+    <!-- I -->
+    <path android:fillColor="#F2F6FC" android:pathData="M132.2,17.5 L135.1,17.5 L135.1,30.5 L132.2,30.5 Z" />
+    <!-- S -->
+    <path android:fillColor="#F2F6FC" android:pathData="M149.8,20.0 L142.6,20.0 C141.6,20.0 141.3,20.5 141.3,21.2 C141.3,22.0 141.7,22.5 142.8,22.5 L147.2,22.5 C149.6,22.5 150.8,23.9 150.8,26.4 C150.8,29.0 149.3,30.5 146.7,30.5 L138.7,30.5 L138.7,27.9 L146.4,27.9 C147.5,27.9 148.0,27.4 148.0,26.5 C148.0,25.6 147.4,25.1 146.3,25.1 L142.1,25.1 C139.7,25.1 138.5,23.7 138.5,21.4 C138.5,18.9 139.9,17.5 142.4,17.5 L149.8,17.5 Z" />
+    <!-- H -->
+    <path android:fillColor="#F2F6FC" android:pathData="M154.0,17.5 L156.9,17.5 L156.9,22.6 L162.8,22.6 L162.8,17.5 L165.7,17.5 L165.7,30.5 L162.8,30.5 L162.8,25.2 L156.9,25.2 L156.9,30.5 L154.0,30.5 Z" />
+    <!-- I -->
+    <path android:fillColor="#F2F6FC" android:pathData="M169.3,17.5 L172.2,17.5 L172.2,30.5 L169.3,30.5 Z" />
 </vector>
