@@ -170,6 +170,18 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "OwnerAlertsConfig": {
+      "title": "OwnerAlertsConfig",
+      "description": "Public non-secret delivery routing settings (auto-email toggle and optional HTTPS relay webhook URL) writable only by the app owner.",
+      "type": "object",
+      "properties": {
+        "autoEmailEnabled": { "type": "boolean", "description": "Whether new customer submissions automatically send an email alert to ownerEmail." },
+        "ownerEmail": { "type": "string", "description": "Destination owner email for automatic FormSubmit notifications." },
+        "webhookUrl": { "type": "string", "description": "Optional future-ready HTTPS relay webhook URL (e.g. Cloudflare Worker / Make / n8n -> Telegram or TikTok)." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp updated via FieldValue.serverTimestamp()." }
+      },
+      "required": ["autoEmailEnabled", "ownerEmail", "webhookUrl", "updatedAt"]
     }
   },
   "firestore": {
@@ -196,6 +208,10 @@
     "/support_requests/{requestId}": {
       "schema": { "$ref": "#/entities/SupportRequest" },
       "description": "Customer maintenance, bug, and feature support tickets triaged by the Owner AI Secretary."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/OwnerAlertsConfig" },
+      "description": "Owner-managed non-secret alert routing configuration (`owner_alerts`)."
     }
   }
 }

@@ -82,9 +82,11 @@ import com.example.data.security.CloudUiState
 import com.example.data.security.authStateFlow
 import com.example.data.security.createCredentialManagerOrNull
 import com.example.data.security.signOutGoogle
+import com.example.data.support.CloudOwnerAlertRouting
 import com.example.data.support.OwnerAiSecretaryEngine
 import com.example.data.support.OwnerNotificationChannels
 import com.example.data.support.OwnerSecretaryUiState
+import com.example.data.support.OwnerSystemNotifier
 import com.example.data.support.SupportRequestRecord
 import com.example.data.support.SupportRequestRepository
 import com.example.data.weather.WeatherUiState
@@ -656,6 +658,72 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                     LaunchedEffect(ownerTotalPendingCount) {
                         if (ownerTotalPendingCount < dismissedOwnerAlertCount) {
                             dismissedOwnerAlertCount = ownerTotalPendingCount
+                        }
+                    }
+                    LaunchedEffect(cloudGateState.isOwnerAdmin, readyRuntime?.firestore) {
+                        val fs = readyRuntime?.firestore
+                        if (cloudGateState.isOwnerAdmin && fs != null) {
+                            val cloudRouting = OwnerNotificationChannels.fetchCloudAlertRouting(fs)
+                            ownerChannelsConfig = OwnerNotificationChannels.saveConfig(
+                                context,
+                                ownerChannelsConfig.copy(
+                                    ownerEmail = cloudRouting.ownerEmail,
+                                    autoEmailEnabled = cloudRouting.autoEmailEnabled,
+                                    cloudWebhookUrl = cloudRouting.webhookUrl
+                                )
+                            )
+                        }
+                    }
+                    LaunchedEffect(cloudGateState.isOwnerAdmin, adminVehicleRequests, adminSupportRequests) {
+                        if (!cloudGateState.isOwnerAdmin) return@LaunchedEffect
+                        val pendingVehicles = adminVehicleRequests.filter { it.isPending }
+                        val openSupports = adminSupportRequests.filter { it.isOpenForTriage }
+                        val incomingIds = pendingVehicles.map { "veh:${it.id}" } +
+                            openSupports.map { "sup:${it.id}" }
+                        val newlyArrivedIds = OwnerNotificationChannels.recordAndReturnNewRequestIds(
+                            context = context,
+                            incomingIds = incomingIds
+                        )
+                        if (newlyArrivedIds.isNotEmpty()) {
+                            // Re-show the in-app top owner banner whenever any fresh customer request arrives
+                            dismissedOwnerAlertCount = 0
+                            val newVehicles = pendingVehicles.filter { "veh:${it.id}" in newlyArrivedIds }
+                            val newSupports = openSupports.filter { "sup:${it.id}" in newlyArrivedIds }
+                            val notifTitle = when {
+                                newVehicles.isNotEmpty() && newSupports.isNotEmpty() ->
+                                    "وصلت ${newlyArrivedIds.size} طلبات عملاء جديدة (سيارات + صيانة)"
+                                newVehicles.isNotEmpty() ->
+                                    "🚗 طلب سيارة 360° جديد: ${newVehicles.first().displayTitleAr}"
+                                else ->
+                                    "🛠️ بلاغ عميل جديد: ${newSupports.first().title}"
+                            }
+                            val notifBody = buildString {
+                                newVehicles.take(2).forEach { v ->
+                                    appendLine("• سيارة: ${v.displayTitleAr} (${v.colorId}) — جهاز ${v.deviceId.takeLast(6)}")
+                                }
+                                newSupports.take(2).forEach { s ->
+                                    appendLine("• صيانة/دعم: ${s.title}")
+                                }
+                                append("الإجمالي قيد الانتظار: $ownerTotalPendingCount")
+                            }.trim()
+
+                            OwnerSystemNotifier.showOwnerInboxNotification(
+                                context = context,
+                                titleAr = notifTitle,
+                                bodyAr = notifBody,
+                                pendingTotal = ownerTotalPendingCount
+                            )
+
+                            val cfg = ownerChannelsConfig
+                            if (cfg.isTelegramConfigured && cfg.autoForwardTelegramOnOwnerDevice) {
+                                authScope.launch(Dispatchers.IO) {
+                                    OwnerNotificationChannels.sendTelegramMessage(
+                                        botToken = cfg.telegramBotToken,
+                                        chatId = cfg.telegramChatId,
+                                        messageText = "🔔 $notifTitle\n\n$notifBody"
+                                    )
+                                }
+                            }
                         }
                     }
                     LaunchedEffect(resolvedDeviceIdentity.deviceId) {
@@ -1321,10 +1389,39 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                                             appVersion = com.example.BuildConfig.VERSION_NAME
                                                         )
                                                         isSubmittingSupportRequest = false
-                                                        supportRequestFeedbackAr = if (res.isSuccess) {
-                                                            "تم رفع البلاغ بنجاح ✓ وصل مباشرة إلى السكرتير الذكي للمالك."
+                                                        if (res.isSuccess) {
+                                                            supportRequestFeedbackAr =
+                                                                "تم رفع البلاغ بنجاح ✓ تم إشعار المالك والسكرتير الذكي فوراً."
+                                                            readyRuntime?.let { rt ->
+                                                                val vehicleCtx = state.settings.vehicleName.ifBlank {
+                                                                    state.settings.selectedVehicleModelId
+                                                                }
+                                                                authScope.launch(Dispatchers.IO) {
+                                                                    OwnerNotificationChannels.dispatchInstantCustomerRequestAlert(
+                                                                        firestore = rt.firestore,
+                                                                        eventType = "support_request",
+                                                                        subject = "🛠️ ${category.labelAr}: ${title.trim()}",
+                                                                        messageAr = buildString {
+                                                                            appendLine("📩 بلاغ جديد من عميل تطبيق car-theme")
+                                                                            appendLine("التصنيف: ${category.labelAr}")
+                                                                            appendLine("العنوان: ${title.trim()}")
+                                                                            appendLine("التفاصيل: ${description.trim()}")
+                                                                            appendLine("السيارة: $vehicleCtx")
+                                                                            appendLine("معرّف الجهاز: ${resolvedDeviceIdentity.deviceId}")
+                                                                            appendLine("الإصدار: ${com.example.BuildConfig.VERSION_NAME}")
+                                                                        }.trim(),
+                                                                        customerEmail = rt.auth.currentUser?.email.orEmpty(),
+                                                                        metadata = mapOf(
+                                                                            "category" to category.id,
+                                                                            "deviceId" to resolvedDeviceIdentity.deviceId,
+                                                                            "vehicle" to vehicleCtx,
+                                                                            "appVersion" to com.example.BuildConfig.VERSION_NAME
+                                                                        )
+                                                                    )
+                                                                }
+                                                            }
                                                         } else {
-                                                            res.exceptionOrNull()?.localizedMessage
+                                                            supportRequestFeedbackAr = res.exceptionOrNull()?.localizedMessage
                                                                 ?: "تعذر إرسال البلاغ حالياً. تحقق من الإنترنت وحاول مجدداً."
                                                         }
                                                     }
@@ -1566,10 +1663,40 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                                 vin = reqVin
                                             )
                                             isSubmittingVehicleRequest = false
-                                            vehicleRequestFeedbackAr = if (result.isSuccess) {
-                                                "تم إرسال طلبك بنجاح ✓ ستصل سيارتك (${reqModel.shortTitleAr}) تلقائياً على شاشتك فور تجهيزها."
+                                            if (result.isSuccess) {
+                                                vehicleRequestFeedbackAr =
+                                                    "تم إرسال طلبك بنجاح ✓ تم إشعار المالك فوراً وستصل سيارتك (${reqModel.shortTitleAr}) تلقائياً على شاشتك فور تجهيزها."
+                                                readyRuntime?.let { rt ->
+                                                    authScope.launch(Dispatchers.IO) {
+                                                        OwnerNotificationChannels.dispatchInstantCustomerRequestAlert(
+                                                            firestore = rt.firestore,
+                                                            eventType = "vehicle_request",
+                                                            subject = "🚗 طلب سيارة 360° جديدة: ${reqModel.shortTitleAr}",
+                                                            messageAr = buildString {
+                                                                appendLine("🚗 طلب إضافة سيارة 360° جديدة في تطبيق car-theme")
+                                                                appendLine("السيارة: ${reqModel.shortTitleAr} (${reqModel.fullEnglishDescriptor})")
+                                                                appendLine("اللون المطلوب: ${reqColor.labelAr} (${reqColor.id})")
+                                                                if (reqVin.isNotBlank()) {
+                                                                    appendLine("رقم الهيكل (VIN): ${reqVin.trim()}")
+                                                                }
+                                                                appendLine("معرّف الجهاز: ${resolvedDeviceIdentity.deviceId}")
+                                                                appendLine("الإصدار: ${com.example.BuildConfig.VERSION_NAME}")
+                                                            }.trim(),
+                                                            customerEmail = rt.auth.currentUser?.email.orEmpty(),
+                                                            metadata = mapOf(
+                                                                "modelId" to reqModel.id,
+                                                                "make" to reqModel.makeEn,
+                                                                "model" to reqModel.modelEn.ifBlank { reqModel.shortTitleAr },
+                                                                "year" to reqModel.studioYear.toString(),
+                                                                "color" to reqColor.id,
+                                                                "vin" to reqVin.trim(),
+                                                                "deviceId" to resolvedDeviceIdentity.deviceId
+                                                            )
+                                                        )
+                                                    }
+                                                }
                                             } else {
-                                                result.exceptionOrNull()?.localizedMessage
+                                                vehicleRequestFeedbackAr = result.exceptionOrNull()?.localizedMessage
                                                     ?: "تعذر إرسال الطلب حالياً. تحقق من الإنترنت وحاول مجدداً."
                                             }
                                         }
@@ -1743,7 +1870,31 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                     }
                                 },
                                 onSaveChannelsConfig = { updated ->
-                                    ownerChannelsConfig = OwnerNotificationChannels.saveConfig(context, updated)
+                                    val saved = OwnerNotificationChannels.saveConfig(context, updated)
+                                    ownerChannelsConfig = saved
+                                    val fs = readyRuntime?.firestore
+                                    if (cloudGateState.isOwnerAdmin && fs != null) {
+                                        authScope.launch {
+                                            val syncRes = OwnerNotificationChannels.saveCloudAlertRoutingAsOwner(
+                                                firestore = fs,
+                                                routing = CloudOwnerAlertRouting(
+                                                    autoEmailEnabled = saved.autoEmailEnabled,
+                                                    ownerEmail = saved.ownerEmail,
+                                                    webhookUrl = saved.cloudWebhookUrl
+                                                )
+                                            )
+                                            if (syncRes.isFailure) {
+                                                withContext(Dispatchers.Main) {
+                                                    Toast.makeText(
+                                                        context,
+                                                        syncRes.exceptionOrNull()?.localizedMessage
+                                                            ?: "تعذرت مزامنة الإعدادات السحابية حالياً",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            }
+                                        }
+                                    }
                                 },
                                 onDismiss = { showOwnerSecretaryDialog = false }
                             )

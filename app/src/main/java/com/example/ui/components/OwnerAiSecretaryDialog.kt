@@ -1,9 +1,13 @@
 package com.example.ui.components
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +37,9 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
@@ -41,6 +47,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +55,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -74,6 +83,7 @@ import com.example.data.support.OwnerChannelsConfig
 import com.example.data.support.OwnerNotificationChannels
 import com.example.data.support.OwnerSecretaryBrief
 import com.example.data.support.OwnerSecretaryUiState
+import com.example.data.support.OwnerSystemNotifier
 import com.example.data.support.SecretaryPrioritizedItem
 import com.example.data.support.SecretaryPriorityLevel
 import com.example.data.support.SupportRequestRecord
@@ -980,12 +990,46 @@ private fun OwnerChannelsSettingsTabContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var email by rememberSaveable(initialConfig.ownerEmail) { mutableStateOf(initialConfig.ownerEmail) }
+    var autoEmailEnabled by rememberSaveable(initialConfig.autoEmailEnabled) {
+        mutableStateOf(initialConfig.autoEmailEnabled)
+    }
     var tgToken by rememberSaveable(initialConfig.telegramBotToken) { mutableStateOf(initialConfig.telegramBotToken) }
     var tgChatId by rememberSaveable(initialConfig.telegramChatId) { mutableStateOf(initialConfig.telegramChatId) }
+    var autoForwardTelegram by rememberSaveable(initialConfig.autoForwardTelegramOnOwnerDevice) {
+        mutableStateOf(initialConfig.autoForwardTelegramOnOwnerDevice)
+    }
+    var cloudWebhookUrl by rememberSaveable(initialConfig.cloudWebhookUrl) {
+        mutableStateOf(initialConfig.cloudWebhookUrl)
+    }
     var tiktokHandle by rememberSaveable(initialConfig.tiktokHandle) { mutableStateOf(initialConfig.tiktokHandle) }
     var showTokenPlain by remember { mutableStateOf(false) }
+    var isTestingEmail by remember { mutableStateOf(false) }
     var isTestingTelegram by remember { mutableStateOf(false) }
+    var isTestingWebhook by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var hasNotificationPermission by remember {
+        mutableStateOf(OwnerSystemNotifier.canPostNotifications(context))
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotificationPermission = granted || OwnerSystemNotifier.canPostNotifications(context)
+        statusMessage = if (hasNotificationPermission) {
+            true to "تم تفعيل إشعارات نظام أندرويد للمالك بنجاح ✓"
+        } else {
+            false to "لم يتم منح إذن إشعارات النظام. يمكنك تفعيله لاحقاً من إعدادات التطبيق."
+        }
+    }
+
+    fun buildCandidateConfig(): OwnerChannelsConfig = OwnerChannelsConfig(
+        ownerEmail = email.trim(),
+        autoEmailEnabled = autoEmailEnabled,
+        telegramBotToken = tgToken.trim(),
+        telegramChatId = tgChatId.trim(),
+        autoForwardTelegramOnOwnerDevice = autoForwardTelegram,
+        cloudWebhookUrl = cloudWebhookUrl.trim(),
+        tiktokHandle = tiktokHandle.trim()
+    )
 
     Surface(
         color = CockpitCard,
@@ -998,20 +1042,84 @@ private fun OwnerChannelsSettingsTabContent(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "قنوات استلام التقارير (الإيميل • تيليجرام • تيك توك)",
+                text = "قنوات الإشعارات التلقائية (الإيميل • أندرويد • تيليجرام • ويب هوك 24/7)",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                 color = TextPrimary
             )
             Text(
-                text = "تُحفظ الإعدادات محلياً على جهاز المالك فقط ولا تُشارك مع العملاء. للربط المباشر بتيليجرام مستقبلاً: أنشئ بوتاً من @BotFather ثم ضع التوكن و Chat ID هنا.",
+                text = "الإعدادات السحابية (الإيميل التلقائي ورابط الويب هوك العام) تُزامَن تلقائياً لتعمل فور كل طلب عميل، بينما يبقى توكن بوت تيليجرام محلياً وسرياً على جهازك فقط.",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextSecondary
             )
 
+            // 1. Android System Notification Permission Status
+            Surface(
+                color = if (hasNotificationPermission) {
+                    StatusOptimal.copy(alpha = 0.12f)
+                } else {
+                    StatusCaution.copy(alpha = 0.14f)
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (hasNotificationPermission) StatusOptimal.copy(alpha = 0.45f) else StatusCaution.copy(alpha = 0.55f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsActive,
+                        contentDescription = null,
+                        tint = if (hasNotificationPermission) StatusOptimal else StatusCaution,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (hasNotificationPermission) {
+                                "إشعارات شريط أندرويد للمالك مفعّلة ✓"
+                            } else {
+                                "فعّل إشعارات أندرويد لاستلام تنبيه فوري في الشريط العلوي"
+                            },
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "تنبهك فوراً عند وصول أي طلب سيارة 360° أو بلاغ صيانة جديد.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                    }
+                    if (!hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Button(
+                            onClick = {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = StatusCaution,
+                                contentColor = ObsidianBlack
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("channel_enable_system_notif_button")
+                        ) {
+                            Text("تفعيل", fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                }
+            }
+
+            // 2. Instant Auto-Email Section (Works immediately across all customer devices)
             OutlinedTextField(
                 value = email,
                 onValueChange = { email = it },
-                label = { Text("بريد المالك الإلكتروني") },
+                label = { Text("بريد المالك الإلكتروني للإشعارات التلقائية") },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = accentColor,
@@ -1024,10 +1132,84 @@ private fun OwnerChannelsSettingsTabContent(
                     .testTag("channel_email_input")
             )
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "إيميل تلقائي فوري عند كل طلب عميل",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "يُرسل فور رفع العميل لطلب سيارة أو صيانة (اضغط زر الاختبار بالأسفل ثم فعّل رسالة التأكيد في بريدك أول مرة فقط).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                }
+                Switch(
+                    checked = autoEmailEnabled,
+                    onCheckedChange = { autoEmailEnabled = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = ObsidianBlack,
+                        checkedTrackColor = accentColor
+                    ),
+                    modifier = Modifier.testTag("channel_auto_email_switch")
+                )
+            }
+
+            OutlinedButton(
+                onClick = {
+                    val candidate = buildCandidateConfig()
+                    if (!OwnerNotificationChannels.isValidEmail(candidate.ownerEmail)) {
+                        statusMessage = false to "يرجى إدخال بريد إلكتروني صحيح أولاً."
+                        return@OutlinedButton
+                    }
+                    onSaveConfig(candidate)
+                    isTestingEmail = true
+                    statusMessage = null
+                    scope.launch {
+                        val res = OwnerNotificationChannels.sendAutoEmailViaFormSubmit(
+                            toEmail = candidate.ownerEmail,
+                            subject = "✅ تفعيل الإيميل التلقائي لتطبيق car-theme",
+                            messageBody = "مرحباً! هذه رسالة تفعيل واختبار نظام الإشعارات الفورية لتطبيق car-theme.\n" +
+                                "إذا كانت هذه أول مرة: اضغط زر Activate Form في رسالة FormSubmit، وبعدها سيصلك كل طلب عميل تلقائياً على بريدك!"
+                        )
+                        isTestingEmail = false
+                        statusMessage = if (res.isSuccess) {
+                            true to "تم إرسال رسالة الاختبار/التفعيل إلى ${candidate.ownerEmail} ✓ افتح بريدك واضغط Activate أول مرة فقط."
+                        } else {
+                            false to (res.exceptionOrNull()?.localizedMessage ?: "تعذر إرسال رسالة اختبار الإيميل")
+                        }
+                    }
+                },
+                enabled = !isTestingEmail && email.isNotBlank(),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("channel_test_email_button")
+            ) {
+                if (isTestingEmail) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("جاري إرسال رسالة التفعيل...", fontWeight = FontWeight.Bold)
+                } else {
+                    Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("تفعيل واختبار الإيميل التلقائي الآن", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            HorizontalDivider(color = CockpitOutline.copy(alpha = 0.5f))
+
+            // 3. Direct Telegram Section (Local Secret on Owner Device + Auto-Forward)
             OutlinedTextField(
                 value = tgToken,
                 onValueChange = { tgToken = it },
-                label = { Text("Telegram Bot Token (اختياري للربط المباشر)") },
+                label = { Text("Telegram Bot Token (محلي على جهازك فقط)") },
                 placeholder = { Text("123456789:AAH...") },
                 singleLine = true,
                 visualTransformation = if (showTokenPlain) VisualTransformation.None else PasswordVisualTransformation(),
@@ -1067,6 +1249,103 @@ private fun OwnerChannelsSettingsTabContent(
                     .fillMaxWidth()
                     .testTag("channel_tg_chat_input")
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "تحويل تلقائي لتيليجرام فور وصول طلب جديد",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "يحوّل الطلبات الجديدة تلقائياً لبوت تيليجرام عند فتح التطبيق على جهازك.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                }
+                Switch(
+                    checked = autoForwardTelegram,
+                    onCheckedChange = { autoForwardTelegram = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = ObsidianBlack,
+                        checkedTrackColor = accentColor
+                    ),
+                    modifier = Modifier.testTag("channel_auto_tg_switch")
+                )
+            }
+
+            HorizontalDivider(color = CockpitOutline.copy(alpha = 0.5f))
+
+            // 4. Future-Ready 24/7 Cloud Webhook Bridge (Telegram / TikTok / WhatsApp / Make / Cloudflare Worker)
+            OutlinedTextField(
+                value = cloudWebhookUrl,
+                onValueChange = { cloudWebhookUrl = it },
+                label = { Text("رابط جسر الويب هوك السحابي 24/7 (مستقبلي - HTTPS)") },
+                placeholder = { Text("https://your-worker.workers.dev/car-theme") },
+                supportingText = {
+                    Text(
+                        "اختياري للمستقبل: اربط Cloudflare Worker أو Make/n8n لتحويل كل طلب عميل تلقائياً لتيليجرام أو واتساب أو تيك توك 24/7 دون تحديث التطبيق."
+                    )
+                },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accentColor,
+                    unfocusedBorderColor = CockpitOutline,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("channel_webhook_input")
+            )
+
+            if (cloudWebhookUrl.isNotBlank()) {
+                OutlinedButton(
+                    onClick = {
+                        val candidate = buildCandidateConfig()
+                        if (!OwnerNotificationChannels.isSafePublicHttpsWebhookUrl(candidate.cloudWebhookUrl)) {
+                            statusMessage = false to "رابط الويب هوك يجب أن يبدأ بـ https:// لنطاق عام صالح بدون عناوين محلية."
+                            return@OutlinedButton
+                        }
+                        onSaveConfig(candidate)
+                        isTestingWebhook = true
+                        statusMessage = null
+                        scope.launch {
+                            val res = OwnerNotificationChannels.sendWebhookRelay(
+                                webhookUrl = candidate.cloudWebhookUrl,
+                                eventType = "webhook_test",
+                                title = "✅ اختبار جسر الإشعارات 24/7 — car-theme",
+                                messageText = "تم الاتصال بنجاح بجسر الويب هوك السحابي لطلبات عملاء car-theme.",
+                                metadata = mapOf("source" to "owner_channels_test")
+                            )
+                            isTestingWebhook = false
+                            statusMessage = if (res.isSuccess) {
+                                true to "نجح اختبار جسر الويب هوك السحابي 24/7 ✓"
+                            } else {
+                                false to (res.exceptionOrNull()?.localizedMessage ?: "فشل اختبار الويب هوك")
+                            }
+                        }
+                    },
+                    enabled = !isTestingWebhook,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("channel_test_webhook_button")
+                ) {
+                    if (isTestingWebhook) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("اختبار الويب هوك 24/7", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = tiktokHandle,
@@ -1108,14 +1387,19 @@ private fun OwnerChannelsSettingsTabContent(
             ) {
                 Button(
                     onClick = {
-                        val updated = OwnerChannelsConfig(
-                            ownerEmail = email,
-                            telegramBotToken = tgToken,
-                            telegramChatId = tgChatId,
-                            tiktokHandle = tiktokHandle
-                        )
-                        onSaveConfig(updated)
-                        statusMessage = true to "تم حفظ إعدادات القنوات بنجاح ✓"
+                        val candidate = buildCandidateConfig()
+                        if (!OwnerNotificationChannels.isValidEmail(candidate.ownerEmail)) {
+                            statusMessage = false to "صيغة البريد الإلكتروني غير صحيحة."
+                            return@Button
+                        }
+                        if (candidate.cloudWebhookUrl.isNotEmpty() &&
+                            !OwnerNotificationChannels.isSafePublicHttpsWebhookUrl(candidate.cloudWebhookUrl)
+                        ) {
+                            statusMessage = false to "رابط الويب هوك يجب أن يكون رابط https:// عام وآمن."
+                            return@Button
+                        }
+                        onSaveConfig(candidate)
+                        statusMessage = true to "تم حفظ الإعدادات ومزامنة قنوات الإشعار الفوري سحابياً ✓"
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = accentColor,
@@ -1129,24 +1413,19 @@ private fun OwnerChannelsSettingsTabContent(
                 ) {
                     Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("حفظ الإعدادات", fontWeight = FontWeight.ExtraBold)
+                    Text("حفظ ومزامنة سحابياً", fontWeight = FontWeight.ExtraBold)
                 }
 
                 OutlinedButton(
                     onClick = {
-                        val updated = OwnerChannelsConfig(
-                            ownerEmail = email,
-                            telegramBotToken = tgToken,
-                            telegramChatId = tgChatId,
-                            tiktokHandle = tiktokHandle
-                        )
-                        onSaveConfig(updated)
+                        val candidate = buildCandidateConfig()
+                        onSaveConfig(candidate)
                         isTestingTelegram = true
                         statusMessage = null
                         scope.launch {
                             val res = OwnerNotificationChannels.sendTelegramMessage(
-                                botToken = updated.telegramBotToken,
-                                chatId = updated.telegramChatId,
+                                botToken = candidate.telegramBotToken,
+                                chatId = candidate.telegramChatId,
                                 messageText = "✅ اختبار ربط السكرتير الذكي لتطبيق car-theme ناجح!"
                             )
                             isTestingTelegram = false

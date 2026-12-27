@@ -664,5 +664,48 @@ test("Support & maintenance requests: customer isolation and admin AI triage rul
   await assertSucceeds(ownerDb.collection("support_requests").doc(ticketId).delete());
 });
 
+test("App config owner_alerts: owner-only write, HTTPS webhook validation, signed-in read-only", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: ALICE_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const ownerDb = adminCtx(true).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  const validConfig = {
+    autoEmailEnabled: true,
+    ownerEmail: "abo.d.o.s1@gmail.com",
+    webhookUrl: "https://alerts.example.workers.dev/car-theme",
+    updatedAt: now,
+  };
+
+  // Unauthenticated and non-admin customer cannot write or inject secrets
+  await assertFails(unauthDb.collection("app_config").doc("owner_alerts").set(validConfig));
+  await assertFails(aliceDb.collection("app_config").doc("owner_alerts").set(validConfig));
+
+  // Admin cannot write non-HTTPS webhook or extra secret fields
+  await assertFails(
+    ownerDb.collection("app_config").doc("owner_alerts").set({
+      ...validConfig,
+      webhookUrl: "http://insecure.example.com/hook",
+    })
+  );
+  await assertFails(
+    ownerDb.collection("app_config").doc("owner_alerts").set({
+      ...validConfig,
+      telegramBotToken: "123456:SHOULD_NEVER_BE_IN_FIRESTORE",
+    })
+  );
+
+  // Admin valid write succeeds
+  await assertSucceeds(ownerDb.collection("app_config").doc("owner_alerts").set(validConfig));
+
+  // Signed-in customer can get owner_alerts, cannot list collection, unauthenticated denied
+  await assertSucceeds(aliceDb.collection("app_config").doc("owner_alerts").get());
+  await assertFails(aliceDb.collection("app_config").get());
+  await assertFails(unauthDb.collection("app_config").doc("owner_alerts").get());
+});
+
 
 

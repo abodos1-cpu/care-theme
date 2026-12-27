@@ -691,16 +691,80 @@ class ExampleRobolectricTest {
             context,
             com.example.data.support.OwnerChannelsConfig(
                 ownerEmail = "abo.d.o.s1@gmail.com",
+                autoEmailEnabled = true,
                 telegramBotToken = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw",
                 telegramChatId = "@car_theme_owner",
+                autoForwardTelegramOnOwnerDevice = true,
+                cloudWebhookUrl = "https://alerts.car-theme-relay.workers.dev/notify",
                 tiktokHandle = "@car_theme_tiktok"
             )
         )
         assertTrue(saved.isTelegramConfigured)
+        assertTrue(saved.isCloudWebhookConfigured)
         val loaded = com.example.data.support.OwnerNotificationChannels.loadConfig(context)
         assertEquals("abo.d.o.s1@gmail.com", loaded.ownerEmail)
+        assertTrue(loaded.autoEmailEnabled)
         assertEquals("@car_theme_owner", loaded.telegramChatId)
+        assertTrue(loaded.autoForwardTelegramOnOwnerDevice)
+        assertEquals("https://alerts.car-theme-relay.workers.dev/notify", loaded.cloudWebhookUrl)
         assertEquals("@car_theme_tiktok", loaded.tiktokHandle)
         assertTrue(loaded.isTelegramConfigured)
+        assertTrue(loaded.isCloudWebhookConfigured)
+
+        // Email & SSRF-safe HTTPS public webhook URL validation
+        assertTrue(com.example.data.support.OwnerNotificationChannels.isValidEmail("abo.d.o.s1@gmail.com"))
+        assertFalse(com.example.data.support.OwnerNotificationChannels.isValidEmail("not-an-email"))
+        assertTrue(
+            com.example.data.support.OwnerNotificationChannels.isSafePublicHttpsWebhookUrl(
+                "https://hooks.example.org/car-theme"
+            )
+        )
+        assertFalse(
+            com.example.data.support.OwnerNotificationChannels.isSafePublicHttpsWebhookUrl(
+                "http://hooks.example.org/insecure"
+            )
+        )
+        assertFalse(
+            com.example.data.support.OwnerNotificationChannels.isSafePublicHttpsWebhookUrl(
+                "https://localhost/admin"
+            )
+        )
+        assertFalse(
+            com.example.data.support.OwnerNotificationChannels.isSafePublicHttpsWebhookUrl(
+                "https://127.0.0.1/internal"
+            )
+        )
+        assertFalse(
+            com.example.data.support.OwnerNotificationChannels.isSafePublicHttpsWebhookUrl(
+                "https://169.254.169.254/latest/meta-data"
+            )
+        )
+        assertFalse(
+            com.example.data.support.OwnerNotificationChannels.isSafePublicHttpsWebhookUrl(
+                "https://user:pass@hooks.example.org/webhook"
+            )
+        )
+        assertFalse(
+            com.example.data.support.OwnerNotificationChannels.isSafePublicHttpsWebhookUrl(
+                "https://hooks.example.org:8443/custom-port"
+            )
+        )
+
+        // Owner incoming request ID deduplication notifies strictly once per unseen request
+        val firstBatch = com.example.data.support.OwnerNotificationChannels.recordAndReturnNewRequestIds(
+            context,
+            listOf("veh:req_101", "sup:req_202")
+        )
+        assertEquals(listOf("veh:req_101", "sup:req_202"), firstBatch)
+        val duplicateBatch = com.example.data.support.OwnerNotificationChannels.recordAndReturnNewRequestIds(
+            context,
+            listOf("veh:req_101", "sup:req_202")
+        )
+        assertTrue(duplicateBatch.isEmpty())
+        val incrementalBatch = com.example.data.support.OwnerNotificationChannels.recordAndReturnNewRequestIds(
+            context,
+            listOf("veh:req_101", "veh:req_303")
+        )
+        assertEquals(listOf("veh:req_303"), incrementalBatch)
     }
 }
