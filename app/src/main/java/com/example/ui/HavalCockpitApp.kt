@@ -1203,6 +1203,7 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                             onNext = viewModel::nextTrack,
                                             onPrevious = viewModel::previousTrack,
                                             onSelectTrack = viewModel::selectTrack,
+                                            onSelectEpisode = viewModel::selectAudioEpisode,
                                             onSeek = viewModel::seekMusic,
                                             onVolumeChange = viewModel::setMusicVolume,
                                             onToggleShuffle = viewModel::toggleMusicShuffle,

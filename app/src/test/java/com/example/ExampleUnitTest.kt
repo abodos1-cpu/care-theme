@@ -261,10 +261,44 @@ class ExampleUnitTest {
     @Test
     fun quranRadioStationsAndCustomizationPresetsAreValid() {
         val stations = defaultQuranStations
-        assertTrue(stations.size >= 15)
-        assertTrue(stations.all { it.isLiveStream && it.streamUrl?.startsWith("https://") == true })
+        assertTrue(stations.size >= 24)
+        assertTrue(
+            stations.all { station ->
+                val primaryOk = station.streamUrl?.startsWith("https://") == true &&
+                    !station.streamUrl.any(Char::isWhitespace)
+                val fallbacksOk = station.fallbackStreamUrls.all {
+                    it.startsWith("https://") && !it.any(Char::isWhitespace)
+                }
+                val episodesOk = station.episodes.all {
+                    it.titleAr.isNotBlank() && it.streamUrl.startsWith("https://") && !it.streamUrl.any(Char::isWhitespace)
+                }
+                primaryOk && fallbacksOk && episodesOk
+            }
+        )
         val seerahStations = stations.filter { it.category == com.example.data.audio.QuranStationCategory.SEERAH }
-        assertTrue(seerahStations.size >= 3)
+        assertTrue(seerahStations.size >= 10)
+
+        // Verify requested reciters & fixed streams
+        val luhaidan = stations.firstOrNull { it.id == "muhammad_luhaidan" }
+        assertNotNull(luhaidan)
+        assertTrue(luhaidan!!.isLiveStream)
+        assertTrue(luhaidan.fallbackStreamUrls.isNotEmpty())
+
+        val islamSobhi = stations.firstOrNull { it.id == "islam_sobhi" }
+        assertNotNull(islamSobhi)
+        assertTrue(islamSobhi!!.episodes.size >= 20)
+        assertTrue(islamSobhi.streamUrl!!.contains("cdn.mp3quran.net/audio/islam-sobhi/"))
+
+        // Verify requested Seerah & Sahaba Sheikhs
+        assertNotNull(stations.firstOrNull { it.id == "nabil_awadi_seerah" && it.episodes.size == 30 })
+        assertNotNull(stations.firstOrNull { it.id == "nabil_awadi_sahaba" && it.episodes.size >= 4 })
+        assertNotNull(stations.firstOrNull { it.id == "badr_mashari_seerah" && it.episodes.size == 12 })
+        assertNotNull(stations.firstOrNull { it.id == "badr_mashari_sahaba" && it.episodes.size >= 10 })
+        assertNotNull(stations.firstOrNull { it.id == "sulaiman_jubailan_stories" && it.episodes.size >= 6 })
+
+        // Verify Makkah/Saudi live radio no longer points to dead backup.qurango.net/radio/makkah
+        val makkah = stations.first { it.id == "makkah_live" }
+        assertTrue(makkah.streamUrl != "https://backup.qurango.net/radio/makkah")
 
         assertEquals(TopIconsAlignment.LEFT, TopIconsAlignment.fromId("left"))
         assertEquals(TopIconsAlignment.CENTER, TopIconsAlignment.fromId("center"))

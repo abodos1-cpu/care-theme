@@ -171,7 +171,7 @@ fun MusicPlayerCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = track.artist,
+                        text = music.activeSubtitleAr,
                         style = MaterialTheme.typography.bodyMedium,
                         color = textColors.secondary,
                         maxLines = 1,
@@ -203,7 +203,11 @@ fun MusicPlayerCard(
                 Text(
                     text = if (track.isLiveStream) {
                         if (music.isBuffering) "جاري الاتصال..." else "بث مباشر"
-                    } else formatTime(music.positionSeconds),
+                    } else if (music.isBuffering) {
+                        "جاري التحميل..."
+                    } else {
+                        formatTime(music.positionSeconds)
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (track.isLiveStream && music.isPlaying) StatusOptimal else textColors.secondary
                 )
@@ -277,7 +281,15 @@ fun MusicPlayerCard(
                 }
 
                 Text(
-                    text = if (track.isLiveStream) "LIVE" else formatTime(track.durationSeconds),
+                    text = if (track.isLiveStream) {
+                        "LIVE"
+                    } else if (track.durationSeconds > 0) {
+                        formatTime(track.durationSeconds)
+                    } else if (track.isEpisodeSeries) {
+                        "${music.currentEpisodeIndex + 1}/${track.episodes.size}"
+                    } else {
+                        "--:--"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = accent.primary
                 )
@@ -294,6 +306,7 @@ fun MediaScreen(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSelectTrack: (Int) -> Unit,
+    onSelectEpisode: (Int) -> Unit = {},
     onSeek: (Float) -> Unit,
     onVolumeChange: (Float) -> Unit,
     onToggleShuffle: () -> Unit,
@@ -360,12 +373,20 @@ fun MediaScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            val badgeText = when {
+                                currentTrack.isLiveStream -> "إذاعة مباشرة"
+                                currentTrack.isEpisodeSeries && currentTrack.category == QuranStationCategory.RECITERS ->
+                                    "تلاوات مختارة (${currentTrack.episodes.size} سورة)"
+                                currentTrack.isEpisodeSeries ->
+                                    "سلسلة صوتية (${currentTrack.episodes.size} حلقة)"
+                                else -> "تلاوة محلية"
+                            }
                             Surface(
                                 color = if (currentTrack.isLiveStream) StatusOptimal.copy(alpha = 0.2f) else accent.primarySoft,
                                 shape = RoundedCornerShape(8.dp)
                             ) {
                                 Text(
-                                    text = if (currentTrack.isLiveStream) "إذاعة مباشرة" else "تلاوة محلية",
+                                    text = badgeText,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = if (currentTrack.isLiveStream) StatusOptimal else accent.primary,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -385,7 +406,7 @@ fun MediaScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = currentTrack.artist,
+                            text = music.activeSubtitleAr,
                             style = MaterialTheme.typography.bodyLarge,
                             color = accent.primary,
                             maxLines = 1,
@@ -432,16 +453,82 @@ fun MediaScreen(
                     }
                 }
 
-                if (!currentTrack.isLiveStream) {
-                    Slider(
-                        value = music.progressFraction,
-                        onValueChange = onSeek,
-                        colors = SliderDefaults.colors(
-                            thumbColor = accent.primary,
-                            activeTrackColor = accent.primary,
-                            inactiveTrackColor = CockpitOutline
+                if (currentTrack.isEpisodeSeries) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (currentTrack.category == QuranStationCategory.RECITERS) {
+                                "اختر السورة (${music.currentEpisodeIndex + 1} من ${currentTrack.episodes.size})"
+                            } else {
+                                "حلقات السلسلة (${music.currentEpisodeIndex + 1} من ${currentTrack.episodes.size})"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = textColors.secondary
                         )
-                    )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            currentTrack.episodes.forEachIndexed { epIdx, episode ->
+                                val epSelected = epIdx == music.currentEpisodeIndex
+                                Surface(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onSelectEpisode(epIdx) }
+                                        .testTag("episode_chip_${currentTrack.id}_$epIdx"),
+                                    color = if (epSelected) accent.primary else CockpitCardElevated,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, if (epSelected) accent.primary else CockpitOutline)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "${epIdx + 1}. ${episode.titleAr}",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (epSelected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (epSelected) ObsidianBlack else textColors.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!currentTrack.isLiveStream) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Slider(
+                            value = music.progressFraction,
+                            onValueChange = onSeek,
+                            colors = SliderDefaults.colors(
+                                thumbColor = accent.primary,
+                                activeTrackColor = accent.primary,
+                                inactiveTrackColor = CockpitOutline
+                            )
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = formatTime(music.positionSeconds),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = textColors.secondary
+                            )
+                            Text(
+                                text = if (currentTrack.durationSeconds > 0) formatTime(currentTrack.durationSeconds) else "--:--",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = textColors.secondary
+                            )
+                        }
+                    }
                 }
 
                 Row(
@@ -664,8 +751,14 @@ fun MediaScreen(
                                 )
                             }
                         }
+                        val badgeLabel = when {
+                            item.isLiveStream -> "مباشر"
+                            item.isEpisodeSeries && item.category == QuranStationCategory.RECITERS -> "${item.episodes.size} سورة"
+                            item.isEpisodeSeries -> "${item.episodes.size} حلقة"
+                            else -> formatTime(item.durationSeconds)
+                        }
                         Text(
-                            text = if (item.isLiveStream) "مباشر" else formatTime(item.durationSeconds),
+                            text = badgeLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = if (active) StatusOptimal else accent.primary
                         )
