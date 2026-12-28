@@ -773,8 +773,8 @@ class ExampleUnitTest {
 
     @Test
     fun vehicleCatalogSelectionAndColorMatrixWork() {
-        assertEquals(17, VehicleBrand.entries.size)
-        assertEquals(100, VEHICLE_CATALOG_MODELS.size)
+        assertEquals(19, VehicleBrand.entries.size)
+        assertEquals(113, VEHICLE_CATALOG_MODELS.size)
         assertEquals(VehicleBrand.HAVAL, VehicleBrand.fromId("haval"))
         assertEquals(VehicleBrand.TOYOTA, VehicleBrand.fromId("toyota"))
         assertEquals(VehicleBrand.NISSAN, VehicleBrand.fromId("nissan"))
@@ -785,6 +785,8 @@ class ExampleUnitTest {
         assertEquals(VehicleBrand.LEXUS, VehicleBrand.fromId("lexus"))
         assertEquals(VehicleBrand.KIA, VehicleBrand.fromId("kia"))
         assertEquals(VehicleBrand.MERCEDES, VehicleBrand.fromId("mercedes"))
+        assertEquals(VehicleBrand.BYD, VehicleBrand.fromId("byd"))
+        assertEquals(VehicleBrand.JETOUR, VehicleBrand.fromId("jetour"))
         assertEquals(VehicleBrand.HAVAL, VehicleBrand.fromId("unknown_brand"))
 
         val havalModels = resolveModelsForBrand(VehicleBrand.HAVAL)

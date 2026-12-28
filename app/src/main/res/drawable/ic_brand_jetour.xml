@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="48dp"
+    android:viewportWidth="192"
+    android:viewportHeight="48">
+    <!-- Official 2023-2026 JETOUR bold geometric automotive wordmark & faceted emblem -->
+    <!-- Stylized angled J/Traveler geometric shield mark -->
+    <path
+        android:fillColor="#F2F6FC"
+        android:pathData="M10.0,14.5 L34.0,14.5 L30.8,19.2 L23.5,19.2 L18.8,33.5 L12.8,33.5 L17.5,19.2 L10.0,19.2 Z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M24.2,23.5 L34.0,23.5 L30.2,33.5 L20.8,33.5 Z" />
+    <!-- J -->
+    <path android:fillColor="#F2F6FC" android:pathData="M56.0,16.5 L59.4,16.5 L59.4,27.0 C59.4,30.2 57.2,31.8 53.5,31.8 L47.2,31.8 L47.2,28.8 L53.2,28.8 C55.0,28.8 56.0,27.9 56.0,26.4 Z" />
+    <!-- E -->
+    <path android:fillColor="#F2F6FC" android:pathData="M64.5,16.5 L77.8,16.5 L77.8,19.4 L68.0,19.4 L68.0,22.6 L76.2,22.6 L76.2,25.4 L68.0,25.4 L68.0,28.9 L78.0,28.9 L78.0,31.8 L64.5,31.8 Z" />
+    <!-- T -->
+    <path android:fillColor="#F2F6FC" android:pathData="M82.2,16.5 L97.2,16.5 L97.2,19.4 L91.4,19.4 L91.4,31.8 L88.0,31.8 L88.0,19.4 L82.2,19.4 Z" />
+    <!-- O -->
+    <path android:fillColor="#F2F6FC" android:fillType="evenOdd" android:pathData="M107.2,16.2 C112.4,16.2 115.6,19.1 115.6,24.1 C115.6,29.1 112.4,32.0 107.2,32.0 C102.0,32.0 98.8,29.1 98.8,24.1 C98.8,19.1 102.0,16.2 107.2,16.2 Z M107.2,19.2 C103.9,19.2 102.3,21.0 102.3,24.1 C102.3,27.2 103.9,29.0 107.2,29.0 C110.5,29.0 112.1,27.2 112.1,24.1 C112.1,21.0 110.5,19.2 107.2,19.2 Z" />
+    <!-- U -->
+    <path android:fillColor="#F2F6FC" android:pathData="M120.5,16.5 L123.9,16.5 L123.9,26.0 C123.9,28.0 125.2,29.0 127.8,29.0 C130.4,29.0 131.7,28.0 131.7,26.0 L131.7,16.5 L135.1,16.5 L135.1,26.2 C135.1,29.8 132.4,32.0 127.8,32.0 C123.2,32.0 120.5,29.8 120.5,26.2 Z" />
+    <!-- R -->
+    <path android:fillColor="#F2F6FC" android:fillType="evenOdd" android:pathData="M140.5,16.5 L150.5,16.5 C154.0,16.5 156.2,18.4 156.2,21.4 C156.2,23.8 154.7,25.5 152.2,26.0 L156.8,31.8 L152.8,31.8 L148.6,26.3 L143.9,26.3 L143.9,31.8 L140.5,31.8 Z M143.9,19.4 L143.9,23.5 L150.0,23.5 C151.8,23.5 152.7,22.7 152.7,21.4 C152.7,20.1 151.8,19.4 150.0,19.4 Z" />
+</vector>

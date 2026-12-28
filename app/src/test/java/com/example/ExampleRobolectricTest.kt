@@ -354,12 +354,12 @@ class ExampleRobolectricTest {
 
     @Test
     fun hundredCarSaudiCatalogVinMatchingAndFree360RepoResolutionWork() {
-        // 1. Verify exact 100 Saudi/Gulf models across all 17 brands with unique IDs
+        // 1. Verify exact 113 Saudi/Gulf models across all 19 brands with unique IDs
         val models = com.example.data.preferences.VEHICLE_CATALOG_MODELS
-        assertEquals(100, models.size)
-        assertEquals(100, models.map { it.id }.toSet().size)
-        assertEquals(17, com.example.data.preferences.VehicleBrand.entries.size)
-        assertTrue(models.map { it.brand }.toSet().size == 17)
+        assertEquals(113, models.size)
+        assertEquals(113, models.map { it.id }.toSet().size)
+        assertEquals(19, com.example.data.preferences.VehicleBrand.entries.size)
+        assertTrue(models.map { it.brand }.toSet().size == 19)
 
         // 2. Verify VIN matching maps 2008 Toyota Yaris cleanly to toyota_yaris_2008
         val matchedYaris = com.example.data.preferences.matchVehicleModelFromVin(

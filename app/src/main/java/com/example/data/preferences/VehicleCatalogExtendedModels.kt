@@ -56,6 +56,20 @@ internal val EXTENDED_SAUDI_VEHICLE_MODELS: List<VehicleModelSpec> = listOf(
         bodyStyleEn = "modern compact crossover SUV",
         keywords = listOf("haval", "jolion", "هافال", "جوليان", "جوليون")
     ),
+    saudiCatalogModel(
+        id = "haval_h6_gt_2025",
+        brand = VehicleBrand.HAVAL,
+        yearLabel = "2023–2025",
+        titleAr = "هافال H6 GT كوبيه",
+        subtitleAr = "SUV كوبيه رياضية تيربو • مستودع 360° مجاني",
+        variantsAr = listOf("تيربو دفع أمامي", "دفع رباعي 4WD", "بلاك إيديشن"),
+        nativeColor = VehicleColorOption.WHITE,
+        makeEn = "Haval",
+        modelEn = "H6 GT",
+        studioYear = 2025,
+        bodyStyleEn = "sporty coupe-roofline crossover SUV",
+        keywords = listOf("haval", "h6 gt", "h6gt", "coupe", "هافال", "اتش 6 جي تي", "كوبيه")
+    ),
 
     // ======================== TOYOTA (+8 = 18) ========================
     saudiCatalogModel(
@@ -820,6 +834,48 @@ internal val EXTENDED_SAUDI_VEHICLE_MODELS: List<VehicleModelSpec> = listOf(
         bodyStyleEn = "subcompact 4-door economy sedan",
         keywords = listOf("changan", "alsvin", "شانجان", "ألسفن", "السفن")
     ),
+    saudiCatalogModel(
+        id = "changan_eado_plus_2025",
+        brand = VehicleBrand.CHANGAN,
+        yearLabel = "2023–2025",
+        titleAr = "شانجان إيدو بلس (Eado Plus)",
+        subtitleAr = "سيدان عائلية الأكثر مبيعاً • مستودع 360° مجاني",
+        variantsAr = listOf("ترند", "سمارت", "ليميتد تيربو"),
+        nativeColor = VehicleColorOption.WHITE,
+        makeEn = "Changan",
+        modelEn = "Eado Plus",
+        studioYear = 2025,
+        bodyStyleEn = "modern compact 4-door sedan",
+        keywords = listOf("changan", "eado", "eado plus", "شانجان", "إيدو", "ايدو", "ايدو بلس")
+    ),
+    saudiCatalogModel(
+        id = "changan_cs35_plus_2025",
+        brand = VehicleBrand.CHANGAN,
+        yearLabel = "2023–2025",
+        titleAr = "شانجان CS35 بلس",
+        subtitleAr = "كروس أوفر عملية للمدينة • مستودع 360° مجاني",
+        variantsAr = listOf("ترند", "سمارت", "ليميتد"),
+        nativeColor = VehicleColorOption.WHITE,
+        makeEn = "Changan",
+        modelEn = "CS35 Plus",
+        studioYear = 2025,
+        bodyStyleEn = "compact urban crossover SUV",
+        keywords = listOf("changan", "cs35", "cs35 plus", "شانجان", "سي اس 35")
+    ),
+    saudiCatalogModel(
+        id = "changan_unit_2025",
+        brand = VehicleBrand.CHANGAN,
+        yearLabel = "2023–2025",
+        titleAr = "شانجان UNI-T",
+        subtitleAr = "كروس أوفر رياضية شبابية • مستودع 360° مجاني",
+        variantsAr = listOf("إيليت", "SVP سبورت", "ليميتد"),
+        nativeColor = VehicleColorOption.WHITE,
+        makeEn = "Changan",
+        modelEn = "UNI-T",
+        studioYear = 2025,
+        bodyStyleEn = "futuristic sporty compact crossover SUV",
+        keywords = listOf("changan", "uni-t", "unit", "شانجان", "يوني تي")
+    ),
 
     // ======================== MG (4) ========================
     saudiCatalogModel(
@@ -921,6 +977,48 @@ internal val EXTENDED_SAUDI_VEHICLE_MODELS: List<VehicleModelSpec> = listOf(
         studioYear = 2025,
         bodyStyleEn = "compact modern 4-door sedan",
         keywords = listOf("geely", "emgrand", "جيلي", "إمجراند", "امجراند")
+    ),
+    saudiCatalogModel(
+        id = "geely_starray_2025",
+        brand = VehicleBrand.GEELY,
+        yearLabel = "2024–2025",
+        titleAr = "جيلي ستار راي (Starray)",
+        subtitleAr = "SUV مستقبلية ذكية • مستودع 360° مجاني",
+        variantsAr = listOf("GL", "GK", "GF بلس"),
+        nativeColor = VehicleColorOption.WHITE,
+        makeEn = "Geely",
+        modelEn = "Starray",
+        studioYear = 2025,
+        bodyStyleEn = "futuristic angular compact SUV",
+        keywords = listOf("geely", "starray", "boyue l", "جيلي", "ستار راي", "ستاراي")
+    ),
+    saudiCatalogModel(
+        id = "geely_preface_2025",
+        brand = VehicleBrand.GEELY,
+        yearLabel = "2024–2025",
+        titleAr = "جيلي بريفيس (Preface)",
+        subtitleAr = "سيدان رياضية فاخرة تيربو • مستودع 360° مجاني",
+        variantsAr = listOf("GL", "GF لاكجري", "سبورت"),
+        nativeColor = VehicleColorOption.WHITE,
+        makeEn = "Geely",
+        modelEn = "Preface",
+        studioYear = 2025,
+        bodyStyleEn = "refined midsize sporty 4-door luxury sedan",
+        keywords = listOf("geely", "preface", "xingrui", "جيلي", "بريفيس", "بريفاس")
+    ),
+    saudiCatalogModel(
+        id = "geely_tugella_2025",
+        brand = VehicleBrand.GEELY,
+        yearLabel = "2022–2025",
+        titleAr = "جيلي توجيلا (Tugella)",
+        subtitleAr = "SUV كوبيه رياضية دفع رباعي • مستودع 360° مجاني",
+        variantsAr = listOf("GL", "GF دفع رباعي", "GF بلس"),
+        nativeColor = VehicleColorOption.WHITE,
+        makeEn = "Geely",
+        modelEn = "Tugella",
+        studioYear = 2025,
+        bodyStyleEn = "sporty fastback coupe crossover SUV",
+        keywords = listOf("geely", "tugella", "fy11", "جيلي", "توجيلا")
     ),
 
     // ======================== MAZDA (3) ========================
@@ -1025,5 +1123,93 @@ internal val EXTENDED_SAUDI_VEHICLE_MODELS: List<VehicleModelSpec> = listOf(
         studioYear = 2025,
         bodyStyleEn = "flagship executive full-size luxury 4-door sedan",
         keywords = listOf("mercedes", "s500", "s450", "s580", "s-class", "مرسيدس", "يخت", "اس كلاس")
+    ),
+
+    // ======================== BYD (4) ========================
+    saudiCatalogModel(
+        id = "byd_han_2025",
+        brand = VehicleBrand.BYD,
+        yearLabel = "2024–2025",
+        titleAr = "بي واي دي هان (BYD Han)",
+        subtitleAr = "سيدان فاخرة كهربائية • مستودع 360° مجاني",
+        variantsAr = listOf("EV دفع أمامي", "EV دفع رباعي AWD", "DM-i هايبرد"),
+        nativeColor = VehicleColorOption.WHITE,
+        makeEn = "BYD",
+        modelEn = "Han",
+        studioYear = 2025,
+        bodyStyleEn = "flagship executive luxury electric 4-door sedan",
+        keywords = listOf("byd", "han", "ev", "بي واي دي", "هان", "كهربائية")
+    ),
+    saudiCatalogModel(
+        id = "byd_seal_2025",
+        brand = VehicleBrand.BYD,
+        yearLabel = "2024–2025",
+        titleAr = "بي واي دي سيل (BYD Seal)",
+        subtitleAr = "سيدان رياضية كهربائية • مستودع 360° مجاني",
+        variantsAr = listOf("بريميوم RWD", "بيرفورمانس AWD", "DM-i"),
+        nativeColor = VehicleColorOption.WHITE,
+        makeEn = "BYD",
+        modelEn = "Seal",
+        studioYear = 2025,
+        bodyStyleEn = "sleek athletic electric fastback 4-door sedan",
+        keywords = listOf("byd", "seal", "ev", "بي واي دي", "سيل")
+    ),
+    saudiCatalogModel(
+        id = "byd_song_plus_2025",
+        brand = VehicleBrand.BYD,
+        yearLabel = "2024–2025",
+        titleAr = "بي واي دي سونج بلس (Song Plus)",
+        subtitleAr = "SUV هجينة DM-i وكهربائية • مستودع 360° مجاني",
+        variantsAr = listOf("DM-i بريميوم", "DM-i دفع رباعي", "EV كهربائية"),
+        nativeColor = VehicleColorOption.WHITE,
+        makeEn = "BYD",
+        modelEn = "Song Plus",
+        studioYear = 2025,
+        bodyStyleEn = "modern family hybrid crossover SUV",
+        keywords = listOf("byd", "song", "song plus", "seal u", "dm-i", "بي واي دي", "سونج", "سونج بلس")
+    ),
+    saudiCatalogModel(
+        id = "byd_atto3_2025",
+        brand = VehicleBrand.BYD,
+        yearLabel = "2024–2025",
+        titleAr = "بي واي دي أتو 3 (Atto 3)",
+        subtitleAr = "كروس أوفر كهربائية عصرية • مستودع 360° مجاني",
+        variantsAr = listOf("كومفورت", "ديزاين", "إكستندد رينج"),
+        nativeColor = VehicleColorOption.WHITE,
+        makeEn = "BYD",
+        modelEn = "Atto 3",
+        studioYear = 2025,
+        bodyStyleEn = "compact modern electric crossover SUV",
+        keywords = listOf("byd", "atto", "atto 3", "atto3", "yuan plus", "بي واي دي", "أتو 3", "اتو 3")
+    ),
+
+    // ======================== JETOUR (2) ========================
+    saudiCatalogModel(
+        id = "jetour_t2_2025",
+        brand = VehicleBrand.JETOUR,
+        yearLabel = "2024–2025",
+        titleAr = "جيتور T2 (دفع رباعي)",
+        subtitleAr = "أيقونة المغامرات والبر • مستودع 360° مجاني",
+        variantsAr = listOf("كومفورت 4WD", "لاكجري 4WD", "بلاك إيديشن"),
+        nativeColor = VehicleColorOption.WHITE,
+        makeEn = "Jetour",
+        modelEn = "T2",
+        studioYear = 2025,
+        bodyStyleEn = "boxy rugged square 4x4 off-road SUV",
+        keywords = listOf("jetour", "t2", "traveller", "traveler", "جيتور", "تي 2", "جيتور تي 2")
+    ),
+    saudiCatalogModel(
+        id = "jetour_dashing_2025",
+        brand = VehicleBrand.JETOUR,
+        yearLabel = "2023–2025",
+        titleAr = "جيتور داشينج (Dashing)",
+        subtitleAr = "كروس أوفر شبابية رياضية • مستودع 360° مجاني",
+        variantsAr = listOf("كومفورت 1.5T", "لاكجري 1.6T", "سبورت"),
+        nativeColor = VehicleColorOption.WHITE,
+        makeEn = "Jetour",
+        modelEn = "Dashing",
+        studioYear = 2025,
+        bodyStyleEn = "futuristic sharp sporty crossover SUV",
+        keywords = listOf("jetour", "dashing", "جيتور", "داشينج", "داشنق")
     )
 )

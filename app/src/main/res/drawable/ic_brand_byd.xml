@@ -1,0 +1,35 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="48dp"
+    android:viewportWidth="192"
+    android:viewportHeight="48">
+    <!-- Official 2022-2026 BYD minimalist open-stroke platinum geometric emblem -->
+    <!-- B: sleek open-left double-bowl automotive wordmark -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F2F6FC"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34.0,13.0 L62.0,13.0 C68.5,13.0 71.5,15.8 71.5,18.5 C71.5,21.4 68.5,23.8 61.5,23.8 L40.0,23.8 L63.0,23.8 C70.0,23.8 73.0,26.6 73.0,29.5 C73.0,32.5 70.0,35.0 62.5,35.0 L34.0,35.0" />
+    <!-- Y: dynamic forward-leaning open Y -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F2F6FC"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M84.0,13.0 L98.5,25.2 L113.0,13.0 M98.5,25.2 L98.5,35.0" />
+    <!-- D: sleek open-left curved D -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F2F6FC"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M124.0,13.0 L146.0,13.0 C156.5,13.0 161.5,17.8 161.5,24.0 C161.5,30.2 156.5,35.0 146.0,35.0 L124.0,35.0" />
+    <!-- Subtle signature BYD electric-cyan accent bar below -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M62.0,41.2 L130.0,41.2 L127.0,43.4 L65.0,43.4 Z" />
+</vector>

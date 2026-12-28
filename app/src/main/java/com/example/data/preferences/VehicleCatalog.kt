@@ -116,6 +116,18 @@ enum class VehicleBrand(
         nameEn = "MERCEDES",
         nameAr = "مرسيدس",
         logoRes = R.drawable.ic_brand_mercedes
+    ),
+    BYD(
+        id = "byd",
+        nameEn = "BYD",
+        nameAr = "بي واي دي",
+        logoRes = R.drawable.ic_brand_byd
+    ),
+    JETOUR(
+        id = "jetour",
+        nameEn = "JETOUR",
+        nameAr = "جيتور",
+        logoRes = R.drawable.ic_brand_jetour
     );
 
     companion object {
@@ -994,7 +1006,20 @@ private val MODEL_ARABIC_NAMES: Map<String, String> = mapOf(
     "lx" to "LX",
     "rx" to "RX",
     "gx" to "GX",
-    "is" to "IS"
+    "is" to "IS",
+    "han" to "هان",
+    "seal" to "سيل",
+    "song plus" to "سونج بلس",
+    "atto 3" to "أتو 3",
+    "starray" to "ستار راي",
+    "preface" to "بريفيس",
+    "tugella" to "توجيلا",
+    "eado" to "إيدو بلس",
+    "uni-t" to "UNI-T",
+    "uni-v" to "UNI-V",
+    "uni-k" to "UNI-K",
+    "dashing" to "داشينج",
+    "t2" to "T2"
 )
 
 private val MAKE_ARABIC_NAMES: Map<String, String> = mapOf(
@@ -1132,6 +1157,8 @@ fun createDynamicVinVehicleSpec(
         makeLower.contains("mazda") || makeLower.contains("مازدا") -> VehicleBrand.MAZDA
         makeLower.contains("mitsubishi") || makeLower.contains("ميتسوبيشي") -> VehicleBrand.MITSUBISHI
         makeLower.contains("mercedes") || makeLower.contains("مرسيدس") -> VehicleBrand.MERCEDES
+        makeLower.contains("byd") || makeLower.contains("بي واي دي") || cleanVin.startsWith("LGX") || cleanVin.startsWith("LC0") -> VehicleBrand.BYD
+        makeLower.contains("jetour") || makeLower.contains("جيتور") -> VehicleBrand.JETOUR
         else -> VehicleBrand.TOYOTA
     }
 
@@ -1209,7 +1236,10 @@ fun matchVehicleModelFromVin(
         rawMake.contains("mazda") || rawMake.contains("مازدا") -> VehicleBrand.MAZDA
         rawMake.contains("mitsubishi") || rawMake.contains("ميتسوبيشي") -> VehicleBrand.MITSUBISHI
         rawMake.contains("mercedes") || rawMake.contains("مرسيدس") -> VehicleBrand.MERCEDES
+        rawMake.contains("byd") || rawMake.contains("بي واي دي") -> VehicleBrand.BYD
+        rawMake.contains("jetour") || rawMake.contains("جيتور") -> VehicleBrand.JETOUR
         cleanVin.startsWith("LGW") -> VehicleBrand.HAVAL
+        cleanVin.startsWith("LGX") || cleanVin.startsWith("LC0") -> VehicleBrand.BYD
         cleanVin.startsWith("JTH") || cleanVin.startsWith("JTJ") || cleanVin.startsWith("2T2") -> VehicleBrand.LEXUS
         cleanVin.startsWith("JT") || cleanVin.startsWith("MR0") || cleanVin.startsWith("MR2") ||
             cleanVin.startsWith("MHF") || cleanVin.startsWith("4T1") || cleanVin.startsWith("6T1") ||
@@ -1224,6 +1254,7 @@ fun matchVehicleModelFromVin(
         cleanVin.startsWith("LS4") || cleanVin.startsWith("LS5") -> VehicleBrand.CHANGAN
         cleanVin.startsWith("LSJ") -> VehicleBrand.MG
         cleanVin.startsWith("LB3") || cleanVin.startsWith("L6T") -> VehicleBrand.GEELY
+        cleanVin.startsWith("LVV") || cleanVin.startsWith("LNN") -> VehicleBrand.JETOUR
         cleanVin.startsWith("JM1") || cleanVin.startsWith("JM3") || cleanVin.startsWith("JM7") -> VehicleBrand.MAZDA
         cleanVin.startsWith("JMB") || cleanVin.startsWith("MMB") -> VehicleBrand.MITSUBISHI
         cleanVin.startsWith("WDB") || cleanVin.startsWith("WDD") || cleanVin.startsWith("W1K") || cleanVin.startsWith("W1N") -> VehicleBrand.MERCEDES
