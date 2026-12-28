@@ -605,14 +605,20 @@ fun CloudProtectionSettingsCard(
 
             val linkedEmailLabel = gateState.userEmail.ifBlank { "مرتبط محلياً بهذه الشاشة" }
             Text(
-                text = "الحساب المرتبط: $linkedEmailLabel • التفعيل دائم على هذه الشاشة (بدون طلب دخول عند إطفاء السيارة) مع نبضة صامتة عند توفر الإنترنت.",
+                text = if (gateState.isOwnerAdmin) {
+                    "حساب المالك الرسمي ($linkedEmailLabel) • مفتوح بحرية على جميع الشاشات والأجهزة في نفس الوقت دون تقييد بجهاز واحد أو مدة انتظار."
+                } else {
+                    "الحساب المرتبط: $linkedEmailLabel • التفعيل دائم على هذه الشاشة (بدون طلب دخول عند إطفاء السيارة) مع نبضة صامتة عند توفر الإنترنت."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = textColors.secondary
             )
 
             DeviceIdSnippetCard(deviceId = deviceId, signingPrefix = signingPrefix)
 
-            val transferHint = if (gateState.canTransferNow) {
+            val transferHint = if (gateState.isOwnerAdmin) {
+                "صلاحية المالك مفعّلة: يمكنك تسجيل الدخول بحسابك على أي شاشة أو جوال بحرية كاملة."
+            } else if (gateState.canTransferNow) {
                 "النقل الذاتي متاح الآن إذا قمت بتغيير السيارة أو الشاشة."
             } else {
                 "النقل الذاتي لشاشة جديدة يتاح كل $TRANSFER_COOLDOWN_DAYS يوماً (المتبقي: ${gateState.remainingCooldownDays} يوم)."

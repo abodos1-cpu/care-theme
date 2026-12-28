@@ -101,6 +101,14 @@ object CloudLicenseRules {
     fun isVerifiedAdmin(email: String?, isEmailVerified: Boolean): Boolean =
         email.orEmpty().trim().equals(OWNER_ADMIN_EMAIL, ignoreCase = true) && isEmailVerified
 
+    /**
+     * Only the cryptographically verified Google account matching [OWNER_ADMIN_EMAIL] may open
+     * the app freely across unlimited car head-units and phones simultaneously without
+     * single-device binding or transfer cooldowns.
+     */
+    fun hasUnrestrictedOwnerMultiDeviceAccess(email: String?, isEmailVerified: Boolean): Boolean =
+        isVerifiedAdmin(email, isEmailVerified)
+
     fun isValidFirestoreDocId(id: String): Boolean = VALID_DOC_ID_REGEX.matches(id)
 
     fun normalizeActivationCodeIdOrNull(raw: String?): String? {

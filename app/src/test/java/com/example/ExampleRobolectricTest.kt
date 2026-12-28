@@ -767,4 +767,40 @@ class ExampleRobolectricTest {
         )
         assertEquals(listOf("veh:req_303"), incrementalBatch)
     }
+
+    @Test
+    fun verifiedOwnerUnrestrictedMultiDeviceAccessIsStrictlyScoped() {
+        // Verified owner email gets unrestricted multi-screen access
+        assertTrue(
+            com.example.data.security.CloudLicenseRules.hasUnrestrictedOwnerMultiDeviceAccess(
+                email = "abo.d.o.s1@gmail.com",
+                isEmailVerified = true
+            )
+        )
+        assertTrue(
+            com.example.data.security.CloudLicenseRules.hasUnrestrictedOwnerMultiDeviceAccess(
+                email = "  ABO.D.O.S1@GMAIL.COM ",
+                isEmailVerified = true
+            )
+        )
+        // Unverified email or any regular customer account MUST stay strictly single-device locked
+        assertFalse(
+            com.example.data.security.CloudLicenseRules.hasUnrestrictedOwnerMultiDeviceAccess(
+                email = "abo.d.o.s1@gmail.com",
+                isEmailVerified = false
+            )
+        )
+        assertFalse(
+            com.example.data.security.CloudLicenseRules.hasUnrestrictedOwnerMultiDeviceAccess(
+                email = "customer@gmail.com",
+                isEmailVerified = true
+            )
+        )
+        assertFalse(
+            com.example.data.security.CloudLicenseRules.hasUnrestrictedOwnerMultiDeviceAccess(
+                email = "",
+                isEmailVerified = true
+            )
+        )
+    }
 }

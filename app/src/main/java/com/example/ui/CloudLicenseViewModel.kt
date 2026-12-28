@@ -145,6 +145,26 @@ class CloudLicenseViewModel(
             )
         }
 
+        // Verified primary owner account (abo.d.o.s1@gmail.com) is free to open on ANY screen/device
+        // simultaneously without device-conflict locks, activation code prompts, or transfer cooldowns.
+        if (CloudLicenseRules.hasUnrestrictedOwnerMultiDeviceAccess(currentUserEmail, isEmailVerified)) {
+            val existingLicense = (licenseState as? CloudUiState.Success)?.data
+            return@combine CloudGateUiState(
+                mode = CloudGateMode.UNLOCKED,
+                userId = currentUserId,
+                userEmail = currentUserEmail,
+                isEmailVerified = isEmailVerified,
+                isOwnerAdmin = true,
+                license = existingLicense,
+                remainingCooldownDays = 0L,
+                canTransferNow = true,
+                offlineGraceRemainingDays = OFFLINE_GRACE_DAYS,
+                isBusy = busy,
+                errorMessageAr = errorMsg,
+                statusBannerAr = statusMsg
+            )
+        }
+
         val secret = DeviceLicenseManager.readConfiguredActivationSecret()
         val expectedProof = if (ksPair.first) {
             DeviceLicenseManager.computeBindingProof(
@@ -289,7 +309,11 @@ class CloudLicenseViewModel(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = CloudGateUiState(
-            mode = CloudGateMode.LOADING,
+            mode = if (isOwnerAdmin && deviceIdentity.hasValidSignature) {
+                CloudGateMode.UNLOCKED
+            } else {
+                CloudGateMode.LOADING
+            },
             userId = currentUserId,
             userEmail = currentUserEmail,
             isEmailVerified = isEmailVerified,
@@ -315,41 +339,68 @@ class CloudLicenseViewModel(
         observeLicenseCacheAndSilentHeartbeat()
     }
 
+    private suspend fun persistLocalHardwareLicenseCache(nowMillis: Long = System.currentTimeMillis()) {
+        val ksPair = keystoreTagFlow.value
+        val ksTag = if (ksPair.first) {
+            ksPair.second
+        } else {
+            DeviceLicenseManager.computeKeystoreBindingTag(
+                deviceId = deviceIdentity.deviceId,
+                certDigestHex = deviceIdentity.certDigestHex
+            ).also { keystoreTagFlow.value = true to it }
+        }
+        val secret = DeviceLicenseManager.readConfiguredActivationSecret()
+        val proof = DeviceLicenseManager.computeBindingProof(
+            deviceId = deviceIdentity.deviceId,
+            certDigestHex = deviceIdentity.certDigestHex,
+            secret = secret,
+            keystoreMacBytes = ksTag
+        )
+        prefsRepo.saveCloudLicenseCache(
+            uid = currentUserId,
+            email = currentUserEmail,
+            deviceId = deviceIdentity.deviceId,
+            proofDigest = proof,
+            certDigest = deviceIdentity.certDigestHex,
+            verifiedMillis = nowMillis,
+            status = "active"
+        )
+    }
+
     private fun observeLicenseCacheAndSilentHeartbeat() {
+        if (isOwnerAdmin && deviceIdentity.hasValidSignature) {
+            viewModelScope.launch(Dispatchers.IO) {
+                persistLocalHardwareLicenseCache()
+            }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             licenseStreamState.collect { state ->
                 if (state is CloudUiState.Success) {
                     val license = state.data
-                    if (license != null &&
+                    val now = System.currentTimeMillis()
+                    if (isOwnerAdmin && deviceIdentity.hasValidSignature) {
+                        // Keep owner cache active on every screen without wiping other owner screens
+                        persistLocalHardwareLicenseCache(now)
+                        if (license != null &&
+                            license.status == "active" &&
+                            DeviceLicenseManager.constantTimeEquals(license.boundDeviceId, deviceIdentity.deviceId)
+                        ) {
+                            val lastHeartbeatMs = license.lastHeartbeatAt?.toDate()?.time ?: 0L
+                            val needsHeartbeat = !heartbeatSentThisSession &&
+                                (now - lastHeartbeatMs >= HEARTBEAT_MIN_INTERVAL_MILLIS)
+                            if (needsHeartbeat) {
+                                heartbeatSentThisSession = true
+                                repository.sendSilentHeartbeat(
+                                    userId = currentUserId,
+                                    boundDeviceId = deviceIdentity.deviceId
+                                )
+                            }
+                        }
+                    } else if (license != null &&
                         license.status == "active" &&
                         DeviceLicenseManager.constantTimeEquals(license.boundDeviceId, deviceIdentity.deviceId)
                     ) {
-                        val ksPair = keystoreTagFlow.value
-                        val ksTag = if (ksPair.first) {
-                            ksPair.second
-                        } else {
-                            DeviceLicenseManager.computeKeystoreBindingTag(
-                                deviceId = deviceIdentity.deviceId,
-                                certDigestHex = deviceIdentity.certDigestHex
-                            ).also { keystoreTagFlow.value = true to it }
-                        }
-                        val secret = DeviceLicenseManager.readConfiguredActivationSecret()
-                        val proof = DeviceLicenseManager.computeBindingProof(
-                            deviceId = deviceIdentity.deviceId,
-                            certDigestHex = deviceIdentity.certDigestHex,
-                            secret = secret,
-                            keystoreMacBytes = ksTag
-                        )
-                        val now = System.currentTimeMillis()
-                        prefsRepo.saveCloudLicenseCache(
-                            uid = currentUserId,
-                            email = currentUserEmail,
-                            deviceId = deviceIdentity.deviceId,
-                            proofDigest = proof,
-                            certDigest = deviceIdentity.certDigestHex,
-                            verifiedMillis = now,
-                            status = "active"
-                        )
+                        persistLocalHardwareLicenseCache(now)
                         val lastHeartbeatMs = license.lastHeartbeatAt?.toDate()?.time ?: 0L
                         val needsHeartbeat = !heartbeatSentThisSession &&
                             (now - lastHeartbeatMs >= HEARTBEAT_MIN_INTERVAL_MILLIS)
