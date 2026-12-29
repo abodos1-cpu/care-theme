@@ -511,39 +511,19 @@ fun NavigationScreen(
                         .clip(RoundedCornerShape(20.dp))
                         .background(ObsidianBlack)
                 ) {
-                    if (!webMapFailed) {
-                        GoogleLiveWebMap(
-                            latitude = activeLat,
-                            longitude = activeLon,
-                            bearingDeg = telemetry.compassBearingDeg,
-                            speedKmh = telemetry.speedKmh,
-                            zoomLevel = mapZoomLevel,
-                            styleMode = mapStyleMode,
-                            recenterToken = recenterToken,
-                            roadHazards = roadHazards,
-                            onZoomChangedByUser = { mapZoomLevel = it },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .pointerInput(Unit) {
-                                    detectDragGestures { change, dragAmount ->
-                                        change.consume()
-                                        panOffset += dragAmount
-                                    }
-                                }
-                        ) {
-                            NightAutomotiveMapCanvas(
-                                bearingDeg = telemetry.compassBearingDeg,
-                                accentColor = accent.primary,
-                                zoomScale = zoom,
-                                panOffset = panOffset,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
+                    NativeLiveTileMap(
+                        latitude = activeLat,
+                        longitude = activeLon,
+                        bearingDeg = telemetry.compassBearingDeg,
+                        speedKmh = telemetry.speedKmh,
+                        zoomLevel = mapZoomLevel,
+                        styleMode = mapStyleMode,
+                        recenterToken = recenterToken,
+                        isInternetConnected = isInternetConnected,
+                        roadHazards = roadHazards,
+                        onZoomChangedByUser = { mapZoomLevel = it },
+                        modifier = Modifier.fillMaxSize()
+                    )
 
                     // Speed + Compass overlay
                     Surface(
@@ -1057,39 +1037,19 @@ fun FloatingMiniMapOverlay(
                             .clip(RoundedCornerShape(16.dp))
                             .background(ObsidianBlack)
                     ) {
-                        if (!webMapFailed) {
-                            GoogleLiveWebMap(
-                                latitude = activeLat,
-                                longitude = activeLon,
-                                bearingDeg = telemetry.compassBearingDeg,
-                                speedKmh = telemetry.speedKmh,
-                                zoomLevel = mapZoomLevel,
-                                styleMode = mapStyleMode,
-                                recenterToken = recenterToken,
-                                roadHazards = roadHazards,
-                                onZoomChangedByUser = { mapZoomLevel = it },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .pointerInput(Unit) {
-                                        detectDragGestures { change, dragAmount ->
-                                            change.consume()
-                                            offlinePanOffset += dragAmount
-                                        }
-                                    }
-                            ) {
-                                NightAutomotiveMapCanvas(
-                                    bearingDeg = telemetry.compassBearingDeg,
-                                    accentColor = accent.primary,
-                                    zoomScale = offlineZoom,
-                                    panOffset = offlinePanOffset,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
+                        NativeLiveTileMap(
+                            latitude = activeLat,
+                            longitude = activeLon,
+                            bearingDeg = telemetry.compassBearingDeg,
+                            speedKmh = telemetry.speedKmh,
+                            zoomLevel = mapZoomLevel,
+                            styleMode = mapStyleMode,
+                            recenterToken = recenterToken,
+                            isInternetConnected = isInternetConnected,
+                            roadHazards = roadHazards,
+                            onZoomChangedByUser = { mapZoomLevel = it },
+                            modifier = Modifier.fillMaxSize()
+                        )
 
                         // GPS Pill Overlay
                         Surface(

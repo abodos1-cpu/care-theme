@@ -485,6 +485,25 @@ class ExampleUnitTest {
         assertTrue(html.contains("window.setMapStyleMode"))
         assertTrue(html.contains("window.recenterVehicle"))
         assertTrue(html.contains("window.retryMapTiles"))
+
+        // Verify NativeLiveTileMap Web-Mercator round-trip accuracy (Riyadh)
+        val tileSize = 256.0
+        val z = 16
+        val wx = com.example.ui.components.lonToWorldPx(46.6753, z, tileSize)
+        val wy = com.example.ui.components.latToWorldPx(24.7136, z, tileSize)
+        assertEquals(46.6753, com.example.ui.components.worldPxToLon(wx, z, tileSize), 0.0001)
+        assertEquals(24.7136, com.example.ui.components.worldPxToLat(wy, z, tileSize), 0.0001)
+        assertEquals(24.7136, com.example.ui.components.clampMapLatitude(Double.NaN), 0.0001)
+
+        // Verify multi-provider tile candidates across all 3 map styles
+        LiveMapStyleMode.entries.forEach { mode ->
+            val candidates = com.example.ui.components.buildLiveTileUrlsForStyle(41264, 28122, 16, mode)
+            assertTrue(candidates.size >= 3)
+            assertTrue(candidates.all { it.url.startsWith("https://") && !it.url.any(Char::isWhitespace) })
+        }
+        val nightCandidates = com.example.ui.components.buildLiveTileUrlsForStyle(41264, 28122, 16, LiveMapStyleMode.NIGHT_TRAFFIC)
+        assertTrue(nightCandidates.first().needsNightInvert)
+        assertFalse(nightCandidates.first { it.url.contains("dark_all") }.needsNightInvert)
     }
 
     @Test

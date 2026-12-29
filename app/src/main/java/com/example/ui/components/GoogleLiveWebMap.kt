@@ -403,8 +403,12 @@ internal fun buildLiveGoogleTileMapHtml(
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-  html, body, #map {
+  html, body {
     width: 100%; height: 100%; overflow: hidden;
+    background-color: #0E1522;
+  }
+  #map {
+    position: fixed; inset: 0; width: 100vw; height: 100vh; overflow: hidden;
     background-color: #0E1522;
     background-image:
       linear-gradient(rgba(148,163,184,0.08) 1px, transparent 1px),
@@ -519,8 +523,8 @@ internal fun buildLiveGoogleTileMapHtml(
   }
 
   function render() {
-    var w = mapEl.clientWidth;
-    var h = mapEl.clientHeight;
+    var w = mapEl.clientWidth || window.innerWidth || document.documentElement.clientWidth || 320;
+    var h = mapEl.clientHeight || window.innerHeight || document.documentElement.clientHeight || 240;
     if (!w || !h) return;
     var z = state.zoom;
     var maxTiles = Math.pow(2, z);
@@ -568,6 +572,9 @@ internal fun buildLiveGoogleTileMapHtml(
               } else if (loadedTileCount === 0) {
                 statusPill.textContent = 'تعذر تحميل الخريطة — اضغط للتحديث';
                 statusPill.classList.remove('hidden');
+                if (window.AndroidMapBridge && window.AndroidMapBridge.onAllTilesFailedFromJs) {
+                  window.AndroidMapBridge.onAllTilesFailedFromJs();
+                }
               }
             };
           })(img, wrappedX, ty, z);
@@ -789,8 +796,14 @@ internal fun buildLiveGoogleTileMapHtml(
       return;
     }
     autoRetryCount++;
-    window.retryMapTiles();
-  }, 8000);
+    activeProviderTier = Math.min(3, autoRetryCount + 1);
+    activeTiles.forEach(function(img) {
+      if (img.parentNode) img.parentNode.removeChild(img);
+    });
+    activeTiles.clear();
+    updateFilter();
+    render();
+  }, 5000);
 
   updateFilter();
   render();
