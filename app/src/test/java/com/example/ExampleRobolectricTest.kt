@@ -13,6 +13,7 @@ import com.example.data.update.AppUpdateInstaller
 import com.example.data.update.UpdateCheckState
 import com.example.ui.components.isAllowedWebMapNavigation
 import com.example.ui.components.isAllowedWebMapOrigin
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -951,6 +952,138 @@ class ExampleRobolectricTest {
         assertEquals(1, nextDayImg.usedToday)
 
         testFile.delete()
+        }
+    }
+
+    @Test
+    fun vehicleDocumentsEvaluatorComputesStatusAlertsAndJsonRoundtrip() {
+        val today = "2026-06-15"
+
+        // Blank & invalid calendar dates -> UNSET
+        val blankEval = com.example.data.advisor.VehicleDocumentsEvaluator.evaluate("", today)
+        assertEquals(com.example.data.advisor.DocumentExpiryStatus.UNSET, blankEval.status)
+        assertEquals(null, blankEval.remainingDays)
+
+        val badDateEval = com.example.data.advisor.VehicleDocumentsEvaluator.evaluate("2026-02-30", today)
+        assertEquals(com.example.data.advisor.DocumentExpiryStatus.UNSET, badDateEval.status)
+        assertFalse(com.example.data.advisor.VehicleDocumentsEvaluator.isValidIsoDate("2026-02-30"))
+        assertTrue(com.example.data.advisor.VehicleDocumentsEvaluator.isValidIsoDate("2024-02-29"))
+
+        // Expired (< 0 days)
+        val expiredEval = com.example.data.advisor.VehicleDocumentsEvaluator.evaluate("2026-06-10", today)
+        assertEquals(com.example.data.advisor.DocumentExpiryStatus.EXPIRED, expiredEval.status)
+        assertEquals(-5L, expiredEval.remainingDays)
+        assertTrue(expiredEval.remainingLabelAr.contains("5"))
+
+        // Urgent (0..30 days)
+        val todayDueEval = com.example.data.advisor.VehicleDocumentsEvaluator.evaluate("2026-06-15", today)
+        assertEquals(com.example.data.advisor.DocumentExpiryStatus.URGENT_30_DAYS, todayDueEval.status)
+        assertEquals(0L, todayDueEval.remainingDays)
+
+        val boundaryUrgentEval = com.example.data.advisor.VehicleDocumentsEvaluator.evaluate("2026-07-15", today)
+        assertEquals(com.example.data.advisor.DocumentExpiryStatus.URGENT_30_DAYS, boundaryUrgentEval.status)
+        assertEquals(30L, boundaryUrgentEval.remainingDays)
+
+        // OK (> 30 days)
+        val okEval = com.example.data.advisor.VehicleDocumentsEvaluator.evaluate("2026-07-16", today)
+        assertEquals(com.example.data.advisor.DocumentExpiryStatus.OK, okEval.status)
+        assertEquals(31L, okEval.remainingDays)
+
+        // Proactive alert banner picks the closest urgent/expired item across primary + custom
+        val customReminders = listOf(
+            com.example.data.advisor.CustomDocumentReminder(
+                id = "doc_1",
+                titleAr = "الفحص الدوري",
+                expiryIsoDate = "2026-06-20",
+                note = "محطة الفحص بالرياض"
+            ),
+            com.example.data.advisor.CustomDocumentReminder(
+                id = "doc_2",
+                titleAr = "تفويض القيادة",
+                expiryIsoDate = "2026-12-01",
+                note = ""
+            )
+        )
+        val alert = com.example.data.advisor.VehicleDocumentsEvaluator.findMostUrgentAlert(
+            istimaraExpiryDate = "2027-01-01",
+            insuranceExpiryDate = "2026-06-25",
+            licenseExpiryDate = "",
+            customReminders = customReminders,
+            todayIsoDate = today
+        )
+        assertTrue(alert != null)
+        assertEquals("الفحص الدوري", alert!!.titleAr)
+        assertEquals(5L, alert.remainingDays)
+        assertEquals(com.example.data.advisor.DocumentExpiryStatus.URGENT_30_DAYS, alert.status)
+        assertEquals(2, alert.totalAttentionCount)
+
+        // No alert when everything is OK or UNSET
+        val noAlert = com.example.data.advisor.VehicleDocumentsEvaluator.findMostUrgentAlert(
+            istimaraExpiryDate = "2027-01-01",
+            insuranceExpiryDate = "",
+            licenseExpiryDate = "2028-05-05",
+            customReminders = listOf(customReminders[1]),
+            todayIsoDate = today
+        )
+        assertEquals(null, noAlert)
+
+        // JSON serialize / parse roundtrip
+        val serialized = com.example.data.advisor.VehicleDocumentsEvaluator.serializeCustomRemindersJson(customReminders)
+        val parsed = com.example.data.advisor.VehicleDocumentsEvaluator.parseCustomRemindersJson(serialized)
+        assertEquals(2, parsed.size)
+        assertEquals("الفحص الدوري", parsed[0].titleAr)
+        assertEquals("2026-06-20", parsed[0].expiryIsoDate)
+        assertEquals("محطة الفحص بالرياض", parsed[0].note)
+    }
+
+    @Test
+    fun cockpitPreferencesPersistsPrimaryAndCustomDocumentReminders() {
+        kotlinx.coroutines.runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val repo = com.example.data.preferences.CockpitPreferencesRepository(context)
+
+            repo.setPrimaryDocumentExpiryDate(com.example.data.advisor.PrimaryDocumentType.ISTIMARA, "2027-03-10")
+            repo.setPrimaryDocumentExpiryDate(com.example.data.advisor.PrimaryDocumentType.INSURANCE, "2026-11-22")
+            repo.setPrimaryDocumentExpiryDate(com.example.data.advisor.PrimaryDocumentType.LICENSE, "2029-08-01")
+            repo.addCustomDocumentReminder("الفحص الدوري", "2026-10-05", "تجهيز الإطارات قبل الفحص")
+
+            val afterAdd = repo.settingsFlow.first()
+            assertEquals("2027-03-10", afterAdd.istimaraExpiryDate)
+            assertEquals("2026-11-22", afterAdd.insuranceExpiryDate)
+            assertEquals("2029-08-01", afterAdd.licenseExpiryDate)
+
+            val parsedAfterAdd = com.example.data.advisor.VehicleDocumentsEvaluator
+                .parseCustomRemindersJson(afterAdd.customDocumentRemindersJson)
+            assertEquals(1, parsedAfterAdd.size)
+            val createdId = parsedAfterAdd[0].id
+            assertEquals("الفحص الدوري", parsedAfterAdd[0].titleAr)
+            assertEquals("2026-10-05", parsedAfterAdd[0].expiryIsoDate)
+
+            // Update custom reminder
+            repo.updateCustomDocumentReminder(createdId, "الفحص الدوري السنوي", "2026-10-15", "تم الحجز")
+            val afterUpdate = repo.settingsFlow.first()
+            val parsedAfterUpdate = com.example.data.advisor.VehicleDocumentsEvaluator
+                .parseCustomRemindersJson(afterUpdate.customDocumentRemindersJson)
+            assertEquals(1, parsedAfterUpdate.size)
+            assertEquals("الفحص الدوري السنوي", parsedAfterUpdate[0].titleAr)
+            assertEquals("2026-10-15", parsedAfterUpdate[0].expiryIsoDate)
+            assertEquals("تم الحجز", parsedAfterUpdate[0].note)
+
+            // Delete custom reminder & clear primary dates
+            repo.deleteCustomDocumentReminder(createdId)
+            repo.setPrimaryDocumentExpiryDate(com.example.data.advisor.PrimaryDocumentType.ISTIMARA, "")
+            repo.setPrimaryDocumentExpiryDate(com.example.data.advisor.PrimaryDocumentType.INSURANCE, "")
+            repo.setPrimaryDocumentExpiryDate(com.example.data.advisor.PrimaryDocumentType.LICENSE, "")
+
+            val afterClear = repo.settingsFlow.first()
+            assertEquals("", afterClear.istimaraExpiryDate)
+            assertEquals("", afterClear.insuranceExpiryDate)
+            assertEquals("", afterClear.licenseExpiryDate)
+            assertTrue(
+                com.example.data.advisor.VehicleDocumentsEvaluator
+                    .parseCustomRemindersJson(afterClear.customDocumentRemindersJson)
+                    .isEmpty()
+            )
         }
     }
 }

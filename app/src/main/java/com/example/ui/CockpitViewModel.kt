@@ -66,6 +66,7 @@ import com.example.data.security.CloudLicenseRules
 import com.example.data.security.DeviceIdentitySnapshot
 import com.example.data.security.DeviceLicenseManager
 import com.example.data.security.DeviceLicenseUiState
+import com.example.data.advisor.PrimaryDocumentType
 import com.example.data.advisor.VehicleVinDecoder
 import com.example.data.advisor.VinDecodedProfile
 import com.example.data.preferences.CustomVehicleRegistry
@@ -1373,6 +1374,40 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     fun deleteCustomMaintenanceReminder(id: String) {
         viewModelScope.launch {
             maintenanceRepo.deleteCustomReminder(id)
+        }
+    }
+
+    // Vehicle Primary Documents & Optional Date Reminders
+    fun setPrimaryDocumentExpiryDate(type: PrimaryDocumentType, isoDate: String) {
+        viewModelScope.launch {
+            prefsRepo.setPrimaryDocumentExpiryDate(type, isoDate)
+        }
+    }
+
+    fun addCustomDocumentReminder(
+        titleAr: String,
+        expiryIsoDate: String,
+        note: String = ""
+    ) {
+        viewModelScope.launch {
+            prefsRepo.addCustomDocumentReminder(titleAr, expiryIsoDate, note)
+        }
+    }
+
+    fun updateCustomDocumentReminder(
+        id: String,
+        titleAr: String,
+        expiryIsoDate: String,
+        note: String = ""
+    ) {
+        viewModelScope.launch {
+            prefsRepo.updateCustomDocumentReminder(id, titleAr, expiryIsoDate, note)
+        }
+    }
+
+    fun deleteCustomDocumentReminder(id: String) {
+        viewModelScope.launch {
+            prefsRepo.deleteCustomDocumentReminder(id)
         }
     }
 

@@ -15,6 +15,9 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.compose.ui.graphics.lerp
+import com.example.data.advisor.CustomDocumentReminder
+import com.example.data.advisor.PrimaryDocumentType
+import com.example.data.advisor.VehicleDocumentsEvaluator
 import com.example.data.telemetry.ObdAdapterType
 import com.example.data.telemetry.isValidObdWifiHost
 import com.example.ui.theme.CockpitAccentPalette
@@ -567,7 +570,11 @@ data class CockpitSettings(
     val roadHazardBackOffsetEnabled: Boolean = true,
     val roadHazardShockDetectionEnabled: Boolean = false,
     val onboardingTourCompleted: Boolean = false,
-    val interactiveHelpModeEnabled: Boolean = false
+    val interactiveHelpModeEnabled: Boolean = false,
+    val istimaraExpiryDate: String = "",
+    val insuranceExpiryDate: String = "",
+    val licenseExpiryDate: String = "",
+    val customDocumentRemindersJson: String = ""
 )
 
 class CockpitPreferencesRepository(private val context: Context) {
@@ -723,6 +730,10 @@ class CockpitPreferencesRepository(private val context: Context) {
         val ROAD_HAZARD_SHOCK_DETECTION_ENABLED = booleanPreferencesKey("road_hazard_shock_detection_enabled")
         val ONBOARDING_TOUR_COMPLETED = booleanPreferencesKey("onboarding_tour_completed")
         val INTERACTIVE_HELP_MODE_ENABLED = booleanPreferencesKey("interactive_help_mode_enabled")
+        val ISTIMARA_EXPIRY_DATE = stringPreferencesKey("istimara_expiry_date")
+        val INSURANCE_EXPIRY_DATE = stringPreferencesKey("insurance_expiry_date")
+        val LICENSE_EXPIRY_DATE = stringPreferencesKey("license_expiry_date")
+        val CUSTOM_DOCUMENT_REMINDERS_JSON = stringPreferencesKey("custom_document_reminders_json")
     }
 
     val settingsFlow: Flow<CockpitSettings> = context.cockpitDataStore.data
@@ -986,7 +997,11 @@ class CockpitPreferencesRepository(private val context: Context) {
             roadHazardBackOffsetEnabled = prefs[Keys.ROAD_HAZARD_BACK_OFFSET_ENABLED] ?: true,
             roadHazardShockDetectionEnabled = prefs[Keys.ROAD_HAZARD_SHOCK_DETECTION_ENABLED] ?: false,
             onboardingTourCompleted = prefs[Keys.ONBOARDING_TOUR_COMPLETED] ?: false,
-            interactiveHelpModeEnabled = prefs[Keys.INTERACTIVE_HELP_MODE_ENABLED] ?: false
+            interactiveHelpModeEnabled = prefs[Keys.INTERACTIVE_HELP_MODE_ENABLED] ?: false,
+            istimaraExpiryDate = VehicleDocumentsEvaluator.normalizeIsoDateOrEmpty(prefs[Keys.ISTIMARA_EXPIRY_DATE]),
+            insuranceExpiryDate = VehicleDocumentsEvaluator.normalizeIsoDateOrEmpty(prefs[Keys.INSURANCE_EXPIRY_DATE]),
+            licenseExpiryDate = VehicleDocumentsEvaluator.normalizeIsoDateOrEmpty(prefs[Keys.LICENSE_EXPIRY_DATE]),
+            customDocumentRemindersJson = prefs[Keys.CUSTOM_DOCUMENT_REMINDERS_JSON].orEmpty().take(16_384)
         )
     }
 
@@ -2028,5 +2043,91 @@ class CockpitPreferencesRepository(private val context: Context) {
 
     suspend fun setInteractiveHelpModeEnabled(enabled: Boolean) {
         updatePrefs { it[Keys.INTERACTIVE_HELP_MODE_ENABLED] = enabled }
+    }
+
+    suspend fun setPrimaryDocumentExpiryDate(type: PrimaryDocumentType, isoDate: String) {
+        val normalized = VehicleDocumentsEvaluator.normalizeIsoDateOrEmpty(isoDate)
+        val key = when (type) {
+            PrimaryDocumentType.ISTIMARA -> Keys.ISTIMARA_EXPIRY_DATE
+            PrimaryDocumentType.INSURANCE -> Keys.INSURANCE_EXPIRY_DATE
+            PrimaryDocumentType.LICENSE -> Keys.LICENSE_EXPIRY_DATE
+        }
+        updatePrefs { prefs ->
+            if (normalized.isEmpty()) {
+                prefs.remove(key)
+            } else {
+                prefs[key] = normalized
+            }
+        }
+    }
+
+    suspend fun addCustomDocumentReminder(
+        titleAr: String,
+        expiryIsoDate: String,
+        note: String = ""
+    ) {
+        val cleanTitle = titleAr.trim().take(64)
+        val cleanDate = VehicleDocumentsEvaluator.normalizeIsoDateOrEmpty(expiryIsoDate)
+        if (cleanTitle.isEmpty() || cleanDate.isEmpty()) return
+        val newItem = CustomDocumentReminder(
+            id = VehicleDocumentsEvaluator.newReminderId(),
+            titleAr = cleanTitle,
+            expiryIsoDate = cleanDate,
+            note = note.trim().take(120)
+        )
+        updatePrefs { prefs ->
+            val current = VehicleDocumentsEvaluator.parseCustomRemindersJson(
+                prefs[Keys.CUSTOM_DOCUMENT_REMINDERS_JSON]
+            )
+            prefs[Keys.CUSTOM_DOCUMENT_REMINDERS_JSON] =
+                VehicleDocumentsEvaluator.serializeCustomRemindersJson(current + newItem)
+        }
+    }
+
+    suspend fun updateCustomDocumentReminder(
+        id: String,
+        titleAr: String,
+        expiryIsoDate: String,
+        note: String = ""
+    ) {
+        val cleanId = id.trim()
+        val cleanTitle = titleAr.trim().take(64)
+        val cleanDate = VehicleDocumentsEvaluator.normalizeIsoDateOrEmpty(expiryIsoDate)
+        if (cleanId.isEmpty() || cleanTitle.isEmpty() || cleanDate.isEmpty()) return
+        updatePrefs { prefs ->
+            val current = VehicleDocumentsEvaluator.parseCustomRemindersJson(
+                prefs[Keys.CUSTOM_DOCUMENT_REMINDERS_JSON]
+            )
+            val updated = current.map { item ->
+                if (item.id == cleanId) {
+                    item.copy(
+                        titleAr = cleanTitle,
+                        expiryIsoDate = cleanDate,
+                        note = note.trim().take(120)
+                    )
+                } else {
+                    item
+                }
+            }
+            prefs[Keys.CUSTOM_DOCUMENT_REMINDERS_JSON] =
+                VehicleDocumentsEvaluator.serializeCustomRemindersJson(updated)
+        }
+    }
+
+    suspend fun deleteCustomDocumentReminder(id: String) {
+        val cleanId = id.trim()
+        if (cleanId.isEmpty()) return
+        updatePrefs { prefs ->
+            val current = VehicleDocumentsEvaluator.parseCustomRemindersJson(
+                prefs[Keys.CUSTOM_DOCUMENT_REMINDERS_JSON]
+            )
+            val remaining = current.filterNot { it.id == cleanId }
+            if (remaining.isEmpty()) {
+                prefs.remove(Keys.CUSTOM_DOCUMENT_REMINDERS_JSON)
+            } else {
+                prefs[Keys.CUSTOM_DOCUMENT_REMINDERS_JSON] =
+                    VehicleDocumentsEvaluator.serializeCustomRemindersJson(remaining)
+            }
+        }
     }
 }

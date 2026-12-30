@@ -64,10 +64,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.advisor.PrimaryDocumentType
 import com.example.data.local.MaintenanceItemEntity
 import com.example.data.local.ServiceHistoryEntity
 import com.example.ui.MaintenanceCardModel
 import com.example.ui.MaintenanceStatusLevel
+import com.example.ui.components.VehicleDocumentsSection
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.CockpitCard
 import com.example.ui.theme.CockpitCardElevated
@@ -109,6 +111,14 @@ fun MaintenanceDashboardScreen(
     onAddCustomReminder: (String, String, Int) -> Unit,
     onUpdateCustomReminder: (MaintenanceItemEntity, String, String, Int) -> Unit,
     onDeleteCustomReminder: (String) -> Unit,
+    istimaraExpiryDate: String = "",
+    insuranceExpiryDate: String = "",
+    licenseExpiryDate: String = "",
+    customDocumentRemindersJson: String = "",
+    onUpdatePrimaryDocumentDate: (PrimaryDocumentType, String) -> Unit = { _, _ -> },
+    onAddCustomDocumentReminder: (String, String, String) -> Unit = { _, _, _ -> },
+    onUpdateCustomDocumentReminder: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    onDeleteCustomDocumentReminder: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val accent = LocalCockpitAccent.current
@@ -272,6 +282,20 @@ fun MaintenanceDashboardScreen(
                 }
             }
         }
+        }
+
+        // Primary Vehicle Documents & Optional Date Reminders
+        item(key = "vehicle_documents_reminder_section") {
+            VehicleDocumentsSection(
+                istimaraExpiryDate = istimaraExpiryDate,
+                insuranceExpiryDate = insuranceExpiryDate,
+                licenseExpiryDate = licenseExpiryDate,
+                customDocumentRemindersJson = customDocumentRemindersJson,
+                onUpdatePrimaryDocumentDate = onUpdatePrimaryDocumentDate,
+                onAddCustomDocumentReminder = onAddCustomDocumentReminder,
+                onUpdateCustomDocumentReminder = onUpdateCustomDocumentReminder,
+                onDeleteCustomDocumentReminder = onDeleteCustomDocumentReminder
+            )
         }
 
         // Maintenance Item Cards (Oil, Gearbox, Fuel Filter + Any Custom Reminders)

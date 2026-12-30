@@ -1175,6 +1175,14 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                             onAddCustomReminder = viewModel::addCustomMaintenanceReminder,
                                             onUpdateCustomReminder = viewModel::updateCustomMaintenanceReminder,
                                             onDeleteCustomReminder = viewModel::deleteCustomMaintenanceReminder,
+                                            istimaraExpiryDate = state.settings.istimaraExpiryDate,
+                                            insuranceExpiryDate = state.settings.insuranceExpiryDate,
+                                            licenseExpiryDate = state.settings.licenseExpiryDate,
+                                            customDocumentRemindersJson = state.settings.customDocumentRemindersJson,
+                                            onUpdatePrimaryDocumentDate = viewModel::setPrimaryDocumentExpiryDate,
+                                            onAddCustomDocumentReminder = viewModel::addCustomDocumentReminder,
+                                            onUpdateCustomDocumentReminder = viewModel::updateCustomDocumentReminder,
+                                            onDeleteCustomDocumentReminder = viewModel::deleteCustomDocumentReminder,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }
