@@ -7,7 +7,6 @@ import com.example.BuildConfig
 import com.example.R
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
-import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
@@ -119,9 +118,7 @@ fun configureAppCheck(context: Context, intent: Intent?) = synchronized(appCheck
                 bridgePrefs.edit()
                     .putBoolean(KEY_HAS_INTENT_DEBUG_TOKEN, true)
                     .commit()
-                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                    DebugAppCheckProviderFactory.getInstance()
-                )
+                installDebugAppCheckProvider()
                 activeProviderTag = "DEBUG_INTENT"
                 appCheckInstalled = true
                 Log.d(TAG, "DebugAppCheckProviderFactory installed with registered intent token.")
@@ -130,9 +127,7 @@ fun configureAppCheck(context: Context, intent: Intent?) = synchronized(appCheck
             AppCheckProviderChoice.DEBUG_WITH_USER_TOKEN -> {
                 if (!appCheckInstalled) {
                     persistDebugSecretSynchronously(appContext, customUserToken!!)
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                        DebugAppCheckProviderFactory.getInstance()
-                    )
+                    installDebugAppCheckProvider()
                     activeProviderTag = "DEBUG_USER"
                     appCheckInstalled = true
                     triggerAsyncTokenWarmup()
@@ -142,9 +137,7 @@ fun configureAppCheck(context: Context, intent: Intent?) = synchronized(appCheck
 
             AppCheckProviderChoice.DEBUG_CACHED_INTENT_TOKEN -> {
                 if (!appCheckInstalled) {
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                        DebugAppCheckProviderFactory.getInstance()
-                    )
+                    installDebugAppCheckProvider()
                     activeProviderTag = "DEBUG_CACHED"
                     appCheckInstalled = true
                     Log.d(TAG, "DebugAppCheckProviderFactory installed with cached registered token.")
@@ -166,9 +159,7 @@ fun configureAppCheck(context: Context, intent: Intent?) = synchronized(appCheck
             AppCheckProviderChoice.DEBUG_FALLBACK -> {
                 if (!appCheckInstalled) {
                     Log.w(TAG, "No debug token and no recaptcha_site_key; falling back to DebugAppCheckProviderFactory.")
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                        DebugAppCheckProviderFactory.getInstance()
-                    )
+                    installDebugAppCheckProvider()
                     activeProviderTag = "DEBUG_FALLBACK"
                     appCheckInstalled = true
                 }
@@ -266,9 +257,7 @@ fun activateUserAppCheckDebugToken(context: Context, rawToken: String): Boolean 
             .putString(KEY_DEVICE_LOCAL_DEBUG_UUID, trimmed)
             .commit()
         persistDebugSecretSynchronously(appContext, trimmed)
-        FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-            DebugAppCheckProviderFactory.getInstance()
-        )
+        installDebugAppCheckProvider()
         activeProviderTag = "DEBUG_USER"
         lastAppCheckErrorDetail = null
         appCheckInstalled = true

@@ -19,3 +19,17 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+-keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class com.example.data.security.CloudDeviceLicense { *; }
+-keep class com.example.data.security.** { *; }
+-keep class com.example.data.support.** { *; }
+-keep class com.example.data.vehicle.** { *; }
+-keep class com.example.data.advisor.** { *; }
+-keep class com.example.data.local.** { *; }
+-keepclassmembers class com.example.ui.components.LiveMapJsBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-dontwarn okhttp3.**
+-dontwarn okio.**
+
