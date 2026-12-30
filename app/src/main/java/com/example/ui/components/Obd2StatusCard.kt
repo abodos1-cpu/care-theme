@@ -135,7 +135,7 @@ fun Obd2ConnectionCard(
                     )
                     Column {
                         Text(
-                            text = "اتصال كمبيوتر السيارة (OBD-II) — هافال H9",
+                            text = "اتصال كمبيوتر السيارة (OBD-II)",
                             style = MaterialTheme.typography.titleMedium,
                             color = textColors.heading
                         )

@@ -501,7 +501,7 @@ fun CockpitLayoutEditorContent(
             LayoutEditorSection.HOME_WIDGETS -> {
                 Text("تبويبات المنطقة الوسطى (اسحبها بحرية كاملة في الشاشة مع السماح بالتداخل والتكبير المباشر):", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                 val middleMeta = mapOf(
-                    "vehicle_badge" to Triple("أيقونة اسم السيارة (هافال H9)", Icons.Rounded.Edit, settings.showHomeVehicleBadge),
+                    "vehicle_badge" to Triple("أيقونة اسم السيارة", Icons.Rounded.Edit, settings.showHomeVehicleBadge),
                     "themes_4k" to Triple("أيقونة الثيمات 4K", Icons.Rounded.Wallpaper, settings.showHomeThemesShortcut),
                     "smart_advisor" to Triple("أيقونة المستشار الذكي", Icons.Rounded.AutoAwesome, settings.showHomeSmartAdvisor),
                     "road_hazard_quick" to Triple("زر حفظ نقاط التحذير السريع", Icons.Rounded.Warning, settings.showHomeRoadHazardButton),

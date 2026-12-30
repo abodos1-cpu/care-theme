@@ -1698,7 +1698,7 @@ private fun VehicleNameBadgeWidget(
     val badgeScale = clampMiddleWidgetScale(scale)
     var showEditNameDialog by remember { mutableStateOf(false) }
     var draftVehicleName by remember(vehicleName) { mutableStateOf(vehicleName) }
-    val resolvedName = vehicleName.ifBlank { "هافال H9 بلاك إيديشن" }
+    val resolvedName = vehicleName.ifBlank { "ثيم سيارتك الذكي" }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Box(
@@ -1791,7 +1791,7 @@ private fun VehicleNameBadgeWidget(
                             onValueChange = { draftVehicleName = it },
                             singleLine = true,
                             label = { Text("اسم السيارة") },
-                            placeholder = { Text("مثال: هافال H9 بلاك إيديشن") },
+                            placeholder = { Text("مثال: اسم وموديل سيارتك") },
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = accent.primary,
                                 unfocusedBorderColor = CockpitOutline,
@@ -1805,7 +1805,7 @@ private fun VehicleNameBadgeWidget(
                                 .testTag("vehicle_name_input")
                         )
                         TextButton(
-                            onClick = { draftVehicleName = "هافال H9 بلاك إيديشن" }
+                            onClick = { draftVehicleName = "ثيم سيارتك الذكي" }
                         ) {
                             Text("استعادة الافتراضي", color = accent.primary)
                         }

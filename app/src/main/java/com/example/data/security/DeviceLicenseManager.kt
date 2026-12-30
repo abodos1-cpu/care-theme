@@ -68,7 +68,7 @@ data class DeviceIdentitySnapshot(
 
 object DeviceLicenseManager {
     private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
-    private const val KEYSTORE_ALIAS = "haval_h9_device_license_hmac_v1"
+    internal const val KEYSTORE_ALIAS = "cartheme_device_license_hmac_v1"
     private const val PLACEHOLDER_PREFIX = "optional_"
     private val DEVICE_ID_HEX_REGEX = Regex("^[0-9A-F]{12}$")
     private val ACTIVATION_HEX_REGEX = Regex("^[0-9A-F]{16}$")
@@ -88,10 +88,9 @@ object DeviceLicenseManager {
         return parseAuthorizedDeviceIds(raw)
     }
 
-    fun readConfiguredActivationSecret(): String {
-        val raw = runCatching { BuildConfig.DEVICE_ACTIVATION_SECRET }.getOrNull().orEmpty().trim()
-        return if (isConfiguredSecretValue(raw)) raw else ""
-    }
+    // Public release builds rely on server-verified Cloud License activation (Firestore)
+    // and never embed DEVICE_ACTIVATION_SECRET in BuildConfig.
+    fun readConfiguredActivationSecret(): String = ""
 
     fun parseAuthorizedDeviceIds(rawAllowlist: String): List<String> {
         if (!isConfiguredSecretValue(rawAllowlist)) return emptyList()

@@ -409,11 +409,20 @@ private fun SecretaryAiBriefTabContent(
 
                 OutlinedButton(
                     onClick = {
-                        val quickText = OwnerAiSecretaryEngine.buildQuickCombinedBatchPrompt(
-                            vehicleRequests = vehicleRequests,
-                            supportRequests = supportRequests
-                        )
-                        copyToClipboard(context, "OwnerQuickBatch", quickText, "تم نسخ الطلبات المفتوحة ✓")
+                        runCatching {
+                            OwnerAiSecretaryEngine.buildQuickCombinedBatchPrompt(
+                                vehicleRequests = vehicleRequests,
+                                supportRequests = supportRequests
+                            )
+                        }.onSuccess { quickText ->
+                            copyToClipboard(context, "OwnerQuickBatch", quickText, "تم نسخ الطلبات المفتوحة ✓")
+                        }.onFailure { err ->
+                            Toast.makeText(
+                                context,
+                                err.localizedMessage ?: "أدوات المالك تتطلب تسجيل الدخول بحساب المالك الموثّق.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     },
                     enabled = totalOpen > 0,
                     shape = RoundedCornerShape(12.dp),

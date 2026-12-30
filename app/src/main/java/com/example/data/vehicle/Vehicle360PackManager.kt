@@ -389,6 +389,7 @@ object Vehicle360PackManager {
         color: VehicleColorOption,
         forceRedownload: Boolean = false,
         deviceId: String? = null,
+        isActivatedUser: Boolean = false,
         onProgress: (VehiclePackUiState.Working) -> Unit
     ): CachedVehiclePackFiles = withContext(Dispatchers.IO) {
         if (model.isDynamicVinModel) {
@@ -511,6 +512,12 @@ object Vehicle360PackManager {
         }
 
         // Step 2: Seamless On-Demand Studio 360° Generation via Firebase AI Logic (gemini-nano-banana-2.1)
+        // Enforce daily AI image quota BEFORE dispatching any Gemini image generation request.
+        VehicleAiImageEnhancer.verifyAndConsumeImageQuota(
+            context = context,
+            isActivatedUser = isActivatedUser
+        )
+
         // Generate FRONT_SIDE first as clean opaque visual anchor, then remaining 4 angles referencing
         // that opaque anchor for exact paint/wheel consistency, with per-angle checkpoint/resume so
         // completed angles are never lost if connectivity drops mid-pack.
@@ -582,6 +589,9 @@ object Vehicle360PackManager {
                     color = color,
                     angle = angle,
                     referenceBitmap = if (index == 0) null else anchorBitmap,
+                    quotaContext = context,
+                    isActivatedUser = isActivatedUser,
+                    chargeQuota = false,
                     onAttemptRetry = { nextAttempt, maxAttempts ->
                         onProgress(
                             VehiclePackUiState.Working(
@@ -675,8 +685,14 @@ object Vehicle360PackManager {
         context: Context,
         model: VehicleModelSpec,
         color: VehicleColorOption,
+        isActivatedUser: Boolean = false,
         onProgress: (VehiclePackUiState.Working) -> Unit
     ): CachedVehiclePackFiles = withContext(Dispatchers.IO) {
+        // Enforce daily AI image enhancement quota BEFORE reading/modifying pack or calling Gemini.
+        VehicleAiImageEnhancer.verifyAndConsumeImageQuota(
+            context = context,
+            isActivatedUser = isActivatedUser
+        )
         val dir = packDirectory(context, model.id, color.id).apply { mkdirs() }
         val existingCached = resolveCachedPack(context, model.id, color.id)
         val bundledDrawables = resolveVehicleTurntableDrawables(model.id, color)
@@ -749,7 +765,10 @@ object Vehicle360PackManager {
                             referenceAnchorBitmap = enhancedAnchor,
                             model = model,
                             color = color,
-                            angle = angle
+                            angle = angle,
+                            quotaContext = context,
+                            isActivatedUser = isActivatedUser,
+                            chargeQuota = false
                         )
                     } finally {
                         opaqueSource.recycle()

@@ -1,10 +1,13 @@
 package com.example.ui
 
+import android.app.Application
 import android.util.Log
 import androidx.compose.runtime.Immutable
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.advisor.AdvisorLiveTelemetryContext
+import com.example.data.advisor.AiQuotaExceededException
+import com.example.data.advisor.AiUsageQuotaManager
 import com.example.data.advisor.SmartVehicleAdvisorService
 import com.example.data.advisor.SmartVehicleSpecsReport
 import com.example.data.advisor.VehicleVinDecoder
@@ -46,8 +49,12 @@ data class SmartAdvisorUiState(
 )
 
 class SmartAdvisorViewModel(
-    private val service: SmartVehicleAdvisorService = SmartVehicleAdvisorService()
-) : ViewModel() {
+    application: Application
+) : AndroidViewModel(application) {
+
+    private val service: SmartVehicleAdvisorService = SmartVehicleAdvisorService(
+        quotaManager = AiUsageQuotaManager.getInstance(application)
+    )
 
     private val _uiState = MutableStateFlow(SmartAdvisorUiState())
     val uiState: StateFlow<SmartAdvisorUiState> = _uiState.asStateFlow()
@@ -55,6 +62,9 @@ class SmartAdvisorViewModel(
     private var cachedLoadedJson: String = ""
 
     private fun formatAdvisorError(e: Exception, fallbackAr: String): String {
+        if (e is AiQuotaExceededException) {
+            return e.quotaMessageAr
+        }
         val rootCause = generateSequence<Throwable>(e) { it.cause }.last()
         val detail = when {
             e is UnknownException && !rootCause.localizedMessage.isNullOrBlank() && rootCause !== e ->
@@ -115,13 +125,17 @@ class SmartAdvisorViewModel(
 
     fun analyzeVehicle(
         contextData: AdvisorLiveTelemetryContext,
+        isActivatedUser: Boolean = false,
         onPersistReportJson: (String) -> Unit
     ) {
         if (_uiState.value.reportState is AdvisorReportUiState.Loading) return
         _uiState.update { it.copy(reportState = AdvisorReportUiState.Loading) }
         viewModelScope.launch {
             try {
-                val report = service.generateVehicleSpecsReport(contextData)
+                val report = service.generateVehicleSpecsReport(
+                    ctx = contextData,
+                    isActivatedUser = isActivatedUser
+                )
                 val json = report.toCacheJson()
                 cachedLoadedJson = json
                 onPersistReportJson(json)
@@ -160,7 +174,8 @@ class SmartAdvisorViewModel(
 
     fun askQuestion(
         question: String,
-        contextData: AdvisorLiveTelemetryContext
+        contextData: AdvisorLiveTelemetryContext,
+        isActivatedUser: Boolean = false
     ) {
         val clean = question.trim()
         if (clean.isEmpty() || _uiState.value.isChatLoading) return
@@ -185,7 +200,8 @@ class SmartAdvisorViewModel(
                 val reply = service.askAdvisorStream(
                     ctx = contextData,
                     history = priorHistory,
-                    question = clean
+                    question = clean,
+                    isActivatedUser = isActivatedUser
                 ) { partial ->
                     _uiState.update { it.copy(streamingReplyText = partial) }
                 }

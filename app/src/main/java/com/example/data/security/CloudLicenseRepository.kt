@@ -271,7 +271,7 @@ class CloudLicenseRepository(
         batchTag: String
     ): Result<List<String>> {
         val safeCount = count.coerceIn(1, 20)
-        val cleanBatchTag = batchTag.trim().take(64).ifBlank { "H9-BATCH" }
+        val cleanBatchTag = batchTag.trim().take(64).ifBlank { "CT-BATCH" }
         return try {
             val uid = requireUserId(adminUid)
             val createdCodes = mutableListOf<String>()

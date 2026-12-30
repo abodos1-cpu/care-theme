@@ -1479,11 +1479,17 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     fun downloadOrGenerateVehiclePack(
         modelId: String,
         colorId: String,
-        forceRedownload: Boolean = false
+        forceRedownload: Boolean = false,
+        isActivatedUser: Boolean = false
     ) {
         CustomVehicleRegistry.loadFromDisk(getApplication())
         val model = resolveVehicleModel(modelId)
-        downloadOrGenerateVehiclePackForSpec(model, colorId, forceRedownload)
+        downloadOrGenerateVehiclePackForSpec(
+            model = model,
+            colorId = colorId,
+            forceRedownload = forceRedownload,
+            isActivatedUser = isActivatedUser
+        )
     }
 
     fun refreshFreeVehicleCatalogIndex(forceRefresh: Boolean = false) {
@@ -1552,7 +1558,8 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
     fun downloadOrGenerateVehiclePackForSpec(
         model: VehicleModelSpec,
         colorId: String,
-        forceRedownload: Boolean = false
+        forceRedownload: Boolean = false,
+        isActivatedUser: Boolean = false
     ) {
         vehiclePackJob?.cancel()
         val color = VehicleColorOption.fromId(colorId)
@@ -1577,6 +1584,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                     color = color,
                     forceRedownload = forceRedownload,
                     deviceId = currentDeviceId,
+                    isActivatedUser = isActivatedUser,
                     onProgress = { progressState ->
                         _vehiclePackUiState.value = progressState
                     }
@@ -1590,6 +1598,14 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: CancellationException) {
                 _vehiclePackUiState.value = VehiclePackUiState.Idle
                 throw e
+            } catch (e: com.example.data.advisor.AiQuotaExceededException) {
+                _vehiclePackUiState.value = VehiclePackUiState.Error(
+                    modelId = model.id,
+                    colorId = color.id,
+                    messageAr = e.quotaMessageAr,
+                    isAppCheckError = false,
+                    isNotInRepoYet = false
+                )
             } catch (e: Exception) {
                 val isAppCheck = com.example.data.vehicle.VehicleAiImageEnhancer.isAppCheckError(e)
                 val isBilling = com.example.data.vehicle.VehicleAiImageEnhancer.isBillingOrPlanError(e)
@@ -1608,7 +1624,11 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun enhanceVehiclePackWithAi(modelId: String, colorId: String) {
+    fun enhanceVehiclePackWithAi(
+        modelId: String,
+        colorId: String,
+        isActivatedUser: Boolean = false
+    ) {
         vehiclePackJob?.cancel()
         CustomVehicleRegistry.loadFromDisk(getApplication())
         val model = resolveVehicleModel(modelId)
@@ -1627,6 +1647,7 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
                     context = getApplication(),
                     model = model,
                     color = color,
+                    isActivatedUser = isActivatedUser,
                     onProgress = { progressState ->
                         _vehiclePackUiState.value = progressState
                     }
@@ -1639,6 +1660,13 @@ class CockpitViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: CancellationException) {
                 _vehiclePackUiState.value = VehiclePackUiState.Idle
                 throw e
+            } catch (e: com.example.data.advisor.AiQuotaExceededException) {
+                _vehiclePackUiState.value = VehiclePackUiState.Error(
+                    modelId = model.id,
+                    colorId = color.id,
+                    messageAr = e.quotaMessageAr,
+                    isAppCheckError = false
+                )
             } catch (e: Exception) {
                 val isAppCheck = com.example.data.vehicle.VehicleAiImageEnhancer.isAppCheckError(e)
                 _vehiclePackUiState.value = VehiclePackUiState.Error(

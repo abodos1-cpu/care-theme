@@ -209,7 +209,7 @@ internal fun VehicleIdentityHeroCard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = settings.vehicleName.ifBlank { "هافال H9 بلاك إيديشن" },
+                                text = settings.vehicleName.ifBlank { "ثيم سيارتك الذكي" },
                                 style = MaterialTheme.typography.titleLarge,
                                 color = accent.primary
                             )
@@ -1046,7 +1046,7 @@ internal fun EditVehicleNameDialog(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
-                TextButton(onClick = { onDraftChange("هافال H9 بلاك إيديشن") }) {
+                TextButton(onClick = { onDraftChange("ثيم سيارتك الذكي") }) {
                     Text("استعادة الافتراضي", color = accent.primary)
                 }
             }

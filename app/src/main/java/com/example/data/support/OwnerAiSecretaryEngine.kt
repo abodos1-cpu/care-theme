@@ -3,10 +3,12 @@ package com.example.data.support
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import com.example.data.preferences.VehicleColorOption
+import com.example.data.security.CloudLicenseRules
 import com.example.data.vehicle.Vehicle360RequestRecord
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
@@ -82,6 +84,33 @@ object OwnerAiSecretaryEngine {
     private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
     private const val PRIMARY_TIMEOUT_MS = 25_000L
     private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+    /**
+     * Verifies live against [FirebaseAuth] that the currently signed-in account is the
+     * email-verified app owner account before allowing any owner-only secretary or inbox action.
+     */
+    fun isCurrentFirebaseUserVerifiedOwner(): Boolean {
+        val currentUser = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
+            ?: return false
+        return CloudLicenseRules.isVerifiedAdmin(
+            email = currentUser.email,
+            isEmailVerified = currentUser.isEmailVerified
+        )
+    }
+
+    internal fun requireVerifiedOwnerAuth(
+        verifyOwnerAuth: () -> Boolean = ::isCurrentFirebaseUserVerifiedOwner
+    ): Result<Unit> {
+        return if (verifyOwnerAuth()) {
+            Result.success(Unit)
+        } else {
+            Result.failure(
+                SecurityException(
+                    "أدوات المالك محمية: يجب تسجيل الدخول بحساب المالك الموثّق في FirebaseAuth أولاً."
+                )
+            )
+        }
+    }
 
     private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
     private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -224,8 +253,17 @@ object OwnerAiSecretaryEngine {
 
     suspend fun analyzePendingInbox(
         vehicleRequests: List<Vehicle360RequestRecord>,
-        supportRequests: List<SupportRequestRecord>
+        supportRequests: List<SupportRequestRecord>,
+        verifyOwnerAuth: () -> Boolean = ::isCurrentFirebaseUserVerifiedOwner
     ): Result<OwnerSecretaryBrief> = withContext(Dispatchers.IO) {
+        val authCheck = requireVerifiedOwnerAuth(verifyOwnerAuth)
+        if (authCheck.isFailure) {
+            return@withContext Result.failure(
+                authCheck.exceptionOrNull()
+                    ?: SecurityException("غير مصرح بتشغيل السكرتير الذكي لغير حساب المالك الموثّق.")
+            )
+        }
+
         val openVehicles = vehicleRequests.filter { it.isPending }
         val openSupport = supportRequests.filter { it.isOpenForTriage }
 
@@ -357,8 +395,12 @@ object OwnerAiSecretaryEngine {
      */
     fun buildQuickCombinedBatchPrompt(
         vehicleRequests: List<Vehicle360RequestRecord>,
-        supportRequests: List<SupportRequestRecord>
+        supportRequests: List<SupportRequestRecord>,
+        verifyOwnerAuth: () -> Boolean = ::isCurrentFirebaseUserVerifiedOwner
     ): String {
+        if (!verifyOwnerAuth()) {
+            throw SecurityException("أدوات المالك محمية: يجب تسجيل الدخول بحساب المالك الموثّق في FirebaseAuth أولاً.")
+        }
         val openVehicles = vehicleRequests.filter { it.isPending }
         val openSupport = supportRequests.filter { it.isOpenForTriage }
         if (openVehicles.isEmpty() && openSupport.isEmpty()) {

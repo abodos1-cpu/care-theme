@@ -765,6 +765,12 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                     } else {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             val roadHazardUi by viewModel.roadHazardUiState.collectAsStateWithLifecycle()
+            val isUserActivated = remember(cloudGateState, state.deviceLicense, isLocallyUnlocked) {
+                cloudGateState.isOwnerAdmin ||
+                    (cloudGateState.mode == CloudGateMode.UNLOCKED && cloudGateState.license?.status == "active") ||
+                    isLocallyUnlocked ||
+                    (!state.deviceLicense.isLocked && state.deviceLicense.isActivatedLocally)
+            }
             val smartAdvisorViewModel: SmartAdvisorViewModel = viewModel()
             val advisorUiState by smartAdvisorViewModel.uiState.collectAsStateWithLifecycle()
             var isPostFirstFrame by remember { mutableStateOf(false) }
@@ -1726,9 +1732,29 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                         repo.cancelMyPendingRequest(req.id)
                                     }
                                 },
-                                onDownloadVehiclePack = viewModel::downloadOrGenerateVehiclePack,
-                                onDownloadVehiclePackForSpec = viewModel::downloadOrGenerateVehiclePackForSpec,
-                                onEnhanceVehiclePackWithAi = viewModel::enhanceVehiclePackWithAi,
+                                onDownloadVehiclePack = { modelId, colorId, forceRedownload ->
+                                    viewModel.downloadOrGenerateVehiclePack(
+                                        modelId = modelId,
+                                        colorId = colorId,
+                                        forceRedownload = forceRedownload,
+                                        isActivatedUser = isUserActivated
+                                    )
+                                },
+                                onDownloadVehiclePackForSpec = { spec, colorId, forceRedownload ->
+                                    viewModel.downloadOrGenerateVehiclePackForSpec(
+                                        model = spec,
+                                        colorId = colorId,
+                                        forceRedownload = forceRedownload,
+                                        isActivatedUser = isUserActivated
+                                    )
+                                },
+                                onEnhanceVehiclePackWithAi = { modelId, colorId ->
+                                    viewModel.enhanceVehiclePackWithAi(
+                                        modelId = modelId,
+                                        colorId = colorId,
+                                        isActivatedUser = isUserActivated
+                                    )
+                                },
                                 onRestoreOriginalPack = viewModel::restoreOriginalVehiclePack,
                                 onDeleteCachedPack = viewModel::deleteCachedVehiclePack,
                                 onCancelPackTask = viewModel::cancelVehiclePackTask,
@@ -1781,7 +1807,10 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                             )
                         }
 
-                        if (showOwnerSecretaryDialog && cloudGateState.isOwnerAdmin) {
+                        if (showOwnerSecretaryDialog &&
+                            cloudGateState.isOwnerAdmin &&
+                            OwnerAiSecretaryEngine.isCurrentFirebaseUserVerifiedOwner()
+                        ) {
                             OwnerAiSecretaryDialog(
                                 accentColor = LocalCockpitAccent.current.primary,
                                 vehicleRequests = adminVehicleRequests,
@@ -1789,6 +1818,12 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                 secretaryUiState = secretaryUiState,
                                 channelsConfig = ownerChannelsConfig,
                                 onAnalyzeWithGemini = {
+                                    if (!OwnerAiSecretaryEngine.isCurrentFirebaseUserVerifiedOwner()) {
+                                        secretaryUiState = OwnerSecretaryUiState.Error(
+                                            "أدوات المالك محمية: يجب تسجيل الدخول بحساب المالك الموثّق في FirebaseAuth أولاً."
+                                        )
+                                        return@OwnerAiSecretaryDialog
+                                    }
                                     secretaryUiState = OwnerSecretaryUiState.Analyzing(
                                         "جاري تحليل طلبات السيارات 360° وبلاغات الصيانة وفرز أهميتها بـ Gemini..."
                                     )
@@ -1825,6 +1860,7 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                     }
                                 },
                                 onMarkVehicleFulfilled = { req ->
+                                    if (!OwnerAiSecretaryEngine.isCurrentFirebaseUserVerifiedOwner()) return@OwnerAiSecretaryDialog
                                     val repo = vehicleRequestRepo ?: return@OwnerAiSecretaryDialog
                                     authScope.launch {
                                         val res = repo.updateRequestStatusAsAdmin(
@@ -1842,12 +1878,14 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                     }
                                 },
                                 onDeleteVehicleRequest = { req ->
+                                    if (!OwnerAiSecretaryEngine.isCurrentFirebaseUserVerifiedOwner()) return@OwnerAiSecretaryDialog
                                     val repo = vehicleRequestRepo ?: return@OwnerAiSecretaryDialog
                                     authScope.launch {
                                         repo.cancelMyPendingRequest(req.id)
                                     }
                                 },
                                 onUpdateSupportStatus = { ticket, newStatus, adminNote ->
+                                    if (!OwnerAiSecretaryEngine.isCurrentFirebaseUserVerifiedOwner()) return@OwnerAiSecretaryDialog
                                     val repo = supportRequestRepo ?: return@OwnerAiSecretaryDialog
                                     authScope.launch {
                                         val res = repo.updateSupportRequestAsAdmin(
@@ -1865,12 +1903,14 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                     }
                                 },
                                 onDeleteSupportRequest = { ticket ->
+                                    if (!OwnerAiSecretaryEngine.isCurrentFirebaseUserVerifiedOwner()) return@OwnerAiSecretaryDialog
                                     val repo = supportRequestRepo ?: return@OwnerAiSecretaryDialog
                                     authScope.launch {
                                         repo.deleteSupportRequest(ticket.id)
                                     }
                                 },
                                 onSaveChannelsConfig = { updated ->
+                                    if (!OwnerAiSecretaryEngine.isCurrentFirebaseUserVerifiedOwner()) return@OwnerAiSecretaryDialog
                                     val saved = OwnerNotificationChannels.saveConfig(context, updated)
                                     ownerChannelsConfig = saved
                                     val fs = readyRuntime?.firestore
@@ -1976,6 +2016,7 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                     )
                                     smartAdvisorViewModel.analyzeVehicle(
                                         contextData = updatedCtx,
+                                        isActivatedUser = isUserActivated,
                                         onPersistReportJson = viewModel::saveSmartAdvisorCachedReportJson
                                     )
                                 },
@@ -2009,13 +2050,15 @@ fun HavalCockpitApp(viewModel: CockpitViewModel) {
                                 onRefreshSpecsReport = {
                                     smartAdvisorViewModel.analyzeVehicle(
                                         contextData = buildAdvisorContext(),
+                                        isActivatedUser = isUserActivated,
                                         onPersistReportJson = viewModel::saveSmartAdvisorCachedReportJson
                                     )
                                 },
                                 onAskQuestion = { question ->
                                     smartAdvisorViewModel.askQuestion(
                                         question = question,
-                                        contextData = buildAdvisorContext()
+                                        contextData = buildAdvisorContext(),
+                                        isActivatedUser = isUserActivated
                                     )
                                 },
                                 onClearChat = smartAdvisorViewModel::clearChat,

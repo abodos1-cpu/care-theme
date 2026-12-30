@@ -48,7 +48,7 @@ enum class ObdAdapterType(
 ) {
     AUTO_SMART("auto", "تلقائي ذكي (الكل)", "يتعرف على vLinker و OBDLink و ELM327 و BLE و Wi-Fi تلقائياً"),
     ELM327_V15("elm327_15", "ELM327 v1.5 بلوتوث", "يدعم القطع القياسية عبر SPP Bluetooth"),
-    VLINKER_OBDLINK("vlinker", "vLinker / OBDLink", "مثالي لهافال H9 لقراءة المحرك والقير والإطارات"),
+    VLINKER_OBDLINK("vlinker", "vLinker / OBDLink", "مثالي لجميع السيارات الحديثة لقراءة المحرك والقير والإطارات"),
     BLE_GATT("ble", "OBD-II BLE (4.0/5.0)", "مثل Veepeak و Vgate iCar BLE بدون اقتران قديم"),
     WIFI_TCP("wifi", "قطعة OBD-II واي فاي", "اتصال مباشر عبر 192.168.0.10:35000");
 

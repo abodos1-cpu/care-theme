@@ -110,7 +110,7 @@ data class NavDestinationPreset(
 private val navPresets = listOf(
     NavDestinationPreset("home", "المنزل", "14.2 كم", 16, "اتجه يميناً بعد 450 م • طريق الملك فهد"),
     NavDestinationPreset("fuel", "أقرب محطة وقود", "3.4 كم", 5, "استمر للأمام 1.2 كم • مخرج 7"),
-    NavDestinationPreset("service", "مركز صيانة هافال", "19.8 كم", 22, "انعطف يساراً بعد 800 م • طريق خريص"),
+    NavDestinationPreset("service", "أقرب مركز صيانة", "19.8 كم", 22, "انعطف يساراً بعد 800 م • طريق خريص"),
     NavDestinationPreset("work", "مقر العمل", "11.5 كم", 14, "الطريق سالك • سرعة متوقعة 85 كم/س")
 )
 
@@ -350,7 +350,7 @@ fun NavigationScreen(
                 ) {
                     Column {
                         Text(
-                            text = "نظام الملاحة المباشر - هافال H9",
+                            text = "نظام الملاحة المباشر — ثيم سيارتك الذكي",
                             style = MaterialTheme.typography.titleLarge,
                             color = TextPrimary
                         )
@@ -1255,7 +1255,7 @@ fun FloatingMiniMapOverlay(
                             listOf(
                                 "أقرب محطة وقود" to Icons.Rounded.LocalGasStation,
                                 "المنزل" to Icons.Rounded.Home,
-                                "صيانة هافال" to Icons.Rounded.Navigation
+                                "أقرب مركز صيانة" to Icons.Rounded.Navigation
                             ).forEach { (query, icon) ->
                                 Surface(
                                     modifier = Modifier

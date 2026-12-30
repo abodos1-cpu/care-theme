@@ -660,7 +660,25 @@ class ExampleRobolectricTest {
                 status = "pending"
             )
         )
-        val batch = com.example.data.support.OwnerAiSecretaryEngine.buildQuickCombinedBatchPrompt(vehicles, tickets)
+        // Unauthenticated / non-owner callers MUST be rejected by OwnerAiSecretaryEngine
+        var threwUnauthorized = false
+        try {
+            com.example.data.support.OwnerAiSecretaryEngine.buildQuickCombinedBatchPrompt(
+                vehicleRequests = vehicles,
+                supportRequests = tickets,
+                verifyOwnerAuth = { false }
+            )
+        } catch (_: SecurityException) {
+            threwUnauthorized = true
+        }
+        assertTrue(threwUnauthorized)
+
+        // Verified owner gets the formatted combined prompt
+        val batch = com.example.data.support.OwnerAiSecretaryEngine.buildQuickCombinedBatchPrompt(
+            vehicleRequests = vehicles,
+            supportRequests = tickets,
+            verifyOwnerAuth = { true }
+        )
         assertTrue(batch.contains("صيانة خريطة GPS"))
         assertTrue(batch.contains("Toyota Land Cruiser 2025"))
         assertTrue(batch.contains("DEV-1111-2222"))
@@ -802,5 +820,137 @@ class ExampleRobolectricTest {
                 isEmailVerified = true
             )
         )
+    }
+
+    @Test
+    fun publicReleaseHardeningStringsKeystoreSecretsAndOwnerAuthGuardWork() {
+        kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        // 1. Public-facing strings & generic vehicle model
+        assertEquals("car-theme", context.getString(R.string.app_name))
+        assertEquals("ثيم سيارتك الذكي", context.getString(R.string.vehicle_model))
+        assertEquals("ثيم سيارتك الذكي", com.example.data.preferences.CockpitSettings().vehicleName)
+
+        // 2. Updated Keystore alias & no secret embedded in BuildConfig
+        assertEquals(
+            "cartheme_device_license_hmac_v1",
+            com.example.data.security.DeviceLicenseManager.KEYSTORE_ALIAS
+        )
+        assertEquals("", com.example.data.security.DeviceLicenseManager.readConfiguredActivationSecret())
+        val buildConfigFieldNames = com.example.BuildConfig::class.java.declaredFields.map { it.name }.toSet()
+        assertFalse(
+            "GITHUB_UPDATE_TOKEN must not be embedded in BuildConfig",
+            buildConfigFieldNames.contains("GITHUB_UPDATE_TOKEN")
+        )
+        assertFalse(
+            "DEVICE_ACTIVATION_SECRET must not be embedded in BuildConfig",
+            buildConfigFieldNames.contains("DEVICE_ACTIVATION_SECRET")
+        )
+
+        // 3. OwnerAiSecretaryEngine blocks analyzePendingInbox when FirebaseAuth owner is not verified
+        val unauthResult = com.example.data.support.OwnerAiSecretaryEngine.analyzePendingInbox(
+            vehicleRequests = emptyList(),
+            supportRequests = emptyList(),
+            verifyOwnerAuth = { false }
+        )
+        assertTrue(unauthResult.isFailure)
+        assertTrue(unauthResult.exceptionOrNull() is SecurityException)
+        }
+    }
+
+    @Test
+    fun aiUsageQuotaManagerEnforcesUnactivatedActivatedAndDailyResetLimits() {
+        kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val testFile = java.io.File(context.filesDir, "test_ai_quota_${System.nanoTime()}.preferences_pb")
+        var currentDay = "2026-12-30"
+        val ds = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+            produceFile = { testFile }
+        )
+        val quotaManager = com.example.data.advisor.AiUsageQuotaManager(
+            dataStore = ds,
+            todayKeyProvider = { currentDay }
+        )
+
+        // Unactivated user: image enhancement strictly blocked
+        val unactivatedImg = quotaManager.consumeImageEnhancementQuota(isActivated = false)
+        assertFalse(unactivatedImg.allowed)
+        assertEquals(0, unactivatedImg.dailyLimit)
+        assertTrue(unactivatedImg.messageAr.contains("للمشتركين المفعّلين"))
+
+        // Unactivated user: max 5 advisor queries/day
+        repeat(5) { idx ->
+            val res = quotaManager.consumeAdvisorQuota(isActivated = false)
+            assertTrue("Query ${idx + 1} should be allowed", res.allowed)
+            assertEquals(idx + 1, res.usedToday)
+            assertEquals(5, res.dailyLimit)
+        }
+        val sixthUnactivated = quotaManager.consumeAdvisorQuota(isActivated = false)
+        assertFalse(sixthUnactivated.allowed)
+        assertEquals(5, sixthUnactivated.usedToday)
+        assertTrue(sixthUnactivated.messageAr.contains("5"))
+
+        // SmartVehicleAdvisorService throws AiQuotaExceededException before touching Firebase AI
+        val advisorService = com.example.data.advisor.SmartVehicleAdvisorService(quotaManager = quotaManager)
+        val dummyCtx = com.example.data.advisor.AdvisorLiveTelemetryContext(
+            vin = "",
+            make = "Toyota",
+            model = "Camry",
+            modelYear = "2025",
+            engine = "2.5L",
+            fallbackVehicleName = "ثيم سيارتك الذكي",
+            verifiedByObd = false,
+            isObdConnected = false,
+            odometerKm = 12000.0,
+            engineTempC = null,
+            gearboxTempC = null,
+            batteryVolts = null,
+            frontLeftPsi = null,
+            frontRightPsi = null,
+            rearLeftPsi = null,
+            rearRightPsi = null,
+            ambientTempC = 32,
+            maintenanceAlertsSummary = ""
+        )
+        var quotaExceptionCaught: com.example.data.advisor.AiQuotaExceededException? = null
+        try {
+            advisorService.generateVehicleSpecsReport(dummyCtx, isActivatedUser = false)
+        } catch (e: com.example.data.advisor.AiQuotaExceededException) {
+            quotaExceptionCaught = e
+        }
+        assertTrue(quotaExceptionCaught != null)
+
+        // Activated user on same day continues up to 40 advisor queries total (5 already used -> 35 more allowed)
+        repeat(35) {
+            assertTrue(quotaManager.consumeAdvisorQuota(isActivated = true).allowed)
+        }
+        val fortyFirstActivated = quotaManager.consumeAdvisorQuota(isActivated = true)
+        assertFalse(fortyFirstActivated.allowed)
+        assertEquals(40, fortyFirstActivated.usedToday)
+        assertTrue(fortyFirstActivated.messageAr.contains("40"))
+
+        // Activated user: max 10 image enhancements/day
+        repeat(10) { idx ->
+            val res = quotaManager.consumeImageEnhancementQuota(isActivated = true)
+            assertTrue("Enhancement ${idx + 1} should be allowed", res.allowed)
+            assertEquals(idx + 1, res.usedToday)
+        }
+        val eleventhImg = quotaManager.consumeImageEnhancementQuota(isActivated = true)
+        assertFalse(eleventhImg.allowed)
+        assertEquals(10, eleventhImg.usedToday)
+        assertTrue(eleventhImg.messageAr.contains("10"))
+
+        // Next local calendar day resets both advisor and image enhancement counters cleanly
+        currentDay = "2026-12-31"
+        val nextDayAdvisor = quotaManager.consumeAdvisorQuota(isActivated = false)
+        assertTrue(nextDayAdvisor.allowed)
+        assertEquals(1, nextDayAdvisor.usedToday)
+        val nextDayImg = quotaManager.consumeImageEnhancementQuota(isActivated = true)
+        assertTrue(nextDayImg.allowed)
+        assertEquals(1, nextDayImg.usedToday)
+
+        testFile.delete()
+        }
     }
 }

@@ -662,7 +662,7 @@ fun AdminLicenseManagerCard(
     val context = LocalContext.current
     val accent = LocalCockpitAccent.current
     val textColors = LocalCockpitTextColors.current
-    var batchTag by rememberSaveable { mutableStateOf("H9-2026") }
+    var batchTag by rememberSaveable { mutableStateOf("CT-2026") }
 
     Surface(
         color = cardGlassColor,

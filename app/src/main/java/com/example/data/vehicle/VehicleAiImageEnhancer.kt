@@ -1,7 +1,10 @@
 package com.example.data.vehicle
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.data.advisor.AiQuotaExceededException
+import com.example.data.advisor.AiUsageQuotaManager
 import com.example.data.advisor.getLastAppCheckDiagnostic
 import com.example.data.advisor.warmOrRefreshAppCheckToken
 import com.example.data.preferences.VehicleColorOption
@@ -70,6 +73,18 @@ object VehicleAiImageEnhancer {
                 "خدمة الذكاء الاصطناعي غير مهيأة في هذه الحزمة. تأكد من تفعيل إعدادات Firebase."
             )
         }
+    }
+
+    /**
+     * Enforces daily AI image enhancement quota via [AiUsageQuotaManager] before any Gemini image
+     * request is dispatched. Throws [AiQuotaExceededException] with an Arabic explanation if denied.
+     */
+    suspend fun verifyAndConsumeImageQuota(
+        context: Context,
+        isActivatedUser: Boolean
+    ) {
+        AiUsageQuotaManager.getInstance(context)
+            .requireAndConsumeImageEnhancementQuota(isActivatedUser)
     }
 
     internal fun isBillingOrPlanError(e: Throwable): Boolean {
@@ -143,8 +158,14 @@ object VehicleAiImageEnhancer {
         color: VehicleColorOption,
         angle: VehicleAngleKey,
         referenceBitmap: Bitmap? = null,
+        quotaContext: Context? = null,
+        isActivatedUser: Boolean = false,
+        chargeQuota: Boolean = true,
         onAttemptRetry: ((attempt: Int, maxAttempts: Int) -> Unit)? = null
     ): Bitmap = withContext(Dispatchers.IO) {
+        if (quotaContext != null && chargeQuota) {
+            verifyAndConsumeImageQuota(quotaContext, isActivatedUser)
+        }
         ensureFirebaseReady()
         // Ensure App Check token is warmed before first AI call on cold start
         warmOrRefreshAppCheckToken(forceRefresh = false)
@@ -246,8 +267,14 @@ object VehicleAiImageEnhancer {
         model: VehicleModelSpec,
         color: VehicleColorOption,
         angle: VehicleAngleKey,
+        quotaContext: Context? = null,
+        isActivatedUser: Boolean = false,
+        chargeQuota: Boolean = true,
         onAttemptRetry: ((attempt: Int, maxAttempts: Int) -> Unit)? = null
     ): Bitmap = withContext(Dispatchers.IO) {
+        if (quotaContext != null && chargeQuota) {
+            verifyAndConsumeImageQuota(quotaContext, isActivatedUser)
+        }
         ensureFirebaseReady()
         warmOrRefreshAppCheckToken(forceRefresh = false)
 

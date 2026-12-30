@@ -467,7 +467,7 @@ data class CockpitSettings(
     val carSplitRatio: Float = 0.50f,
     val screenMarginDp: Int = 0,
     val leftDockSafePaddingDp: Int = 0,
-    val vehicleName: String = "هافال H9 بلاك إيديشن",
+    val vehicleName: String = "ثيم سيارتك الذكي",
     val speedometerCustomScale: Float = 1.18f,
     val hudBackgroundStyle: HudBackgroundStyle = HudBackgroundStyle.THEME_HARMONY,
     val hudBackgroundAlpha: Float = 0.28f,
@@ -866,7 +866,7 @@ class CockpitPreferencesRepository(private val context: Context) {
             carSplitRatio = finiteFloat(prefs[Keys.CAR_SPLIT_RATIO] ?: 0.50f, 0.50f).coerceIn(0.36f, 0.64f),
             screenMarginDp = (prefs[Keys.SCREEN_MARGIN_DP] ?: 0).coerceIn(0, 28),
             leftDockSafePaddingDp = (prefs[Keys.LEFT_DOCK_SAFE_PADDING_DP] ?: 0).coerceIn(0, 110),
-            vehicleName = prefs[Keys.VEHICLE_NAME]?.trim()?.take(48)?.takeIf { it.isNotBlank() } ?: "هافال H9 بلاك إيديشن",
+            vehicleName = prefs[Keys.VEHICLE_NAME]?.trim()?.take(48)?.takeIf { it.isNotBlank() } ?: "ثيم سيارتك الذكي",
             speedometerCustomScale = clampMiddleWidgetScale(prefs[Keys.SPEEDOMETER_CUSTOM_SCALE] ?: 1.18f, "speedometer"),
             hudBackgroundStyle = HudBackgroundStyle.fromId(
                 prefs[Keys.HUD_BG_STYLE] ?: HudBackgroundStyle.THEME_HARMONY.id
@@ -1636,7 +1636,7 @@ class CockpitPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setVehicleName(name: String) {
-        val cleaned = name.trim().take(48).ifEmpty { "هافال H9 بلاك إيديشن" }
+        val cleaned = name.trim().take(48).ifEmpty { "ثيم سيارتك الذكي" }
         updatePrefs { it[Keys.VEHICLE_NAME] = cleaned }
     }
 

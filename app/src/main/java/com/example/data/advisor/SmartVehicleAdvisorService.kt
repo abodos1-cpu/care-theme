@@ -153,7 +153,9 @@ data class AdvisorLiveTelemetryContext(
     val maintenanceAlertsSummary: String
 )
 
-class SmartVehicleAdvisorService {
+class SmartVehicleAdvisorService(
+    private val quotaManager: AiUsageQuotaManager? = null
+) {
 
     private val reportSchema = Schema.obj(
         properties = mapOf(
@@ -350,7 +352,11 @@ class SmartVehicleAdvisorService {
         }
     }
 
-    suspend fun generateVehicleSpecsReport(ctx: AdvisorLiveTelemetryContext): SmartVehicleSpecsReport {
+    suspend fun generateVehicleSpecsReport(
+        ctx: AdvisorLiveTelemetryContext,
+        isActivatedUser: Boolean = false
+    ): SmartVehicleSpecsReport {
+        quotaManager?.requireAndConsumeAdvisorQuota(isActivatedUser)
         ensureFirebaseAiReady()
         val prompt = buildString {
             appendLine("أعد تقريراً فنياً دقيقاً وموثوقاً لهذه السيارة باللغة العربية بصيغة JSON المطابقة للمخطط المحدد.")
@@ -399,8 +405,10 @@ class SmartVehicleAdvisorService {
         ctx: AdvisorLiveTelemetryContext,
         history: List<Pair<Boolean, String>>,
         question: String,
+        isActivatedUser: Boolean = false,
         onChunk: (String) -> Unit
     ): String {
+        quotaManager?.requireAndConsumeAdvisorQuota(isActivatedUser)
         ensureFirebaseAiReady()
         val contextPrompt = buildString {
             appendLine(buildVehicleContextBlock(ctx))

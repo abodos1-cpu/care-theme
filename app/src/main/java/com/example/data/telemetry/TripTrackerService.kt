@@ -385,7 +385,7 @@ class TripTrackerService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_trip_tracker)
-            .setContentTitle("عداد رحلة هافال نشط")
+            .setContentTitle("عداد رحلة سيارتك نشط")
             .setContentText("المسافة: $distText كم • الوقت: $timeText")
             .setOngoing(true)
             .setOnlyAlertOnce(true)

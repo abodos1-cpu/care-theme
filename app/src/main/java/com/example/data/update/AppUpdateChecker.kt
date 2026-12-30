@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
-import com.example.BuildConfig
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -137,10 +136,9 @@ object AppUpdateChecker {
     const val RELEASES_PAGE_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
     const val EXPECTED_SIGNING_SHA256_PREFIX = "89:AC:1F:A7"
 
-    private fun githubApiTokenOrNull(): String? =
-        BuildConfig.GITHUB_UPDATE_TOKEN.trim().takeIf {
-            it.isNotEmpty() && !it.equals("optional_github_token_here", ignoreCase = true)
-        }
+    // Public release builds must never embed GITHUB_UPDATE_TOKEN in BuildConfig.
+    // Public GitHub Releases API + web redirect fallback require no embedded token.
+    private fun githubApiTokenOrNull(): String? = null
 
     private const val MIN_VALID_APK_BYTES = 1_000_000L
     internal const val MAX_VALID_APK_BYTES = 150L * 1024L * 1024L
